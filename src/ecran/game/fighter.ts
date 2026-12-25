@@ -1,5 +1,7 @@
 import type Phaser from 'phaser';
 import type { AccessoryId, DeathCause } from '../../shared/protocol';
+import type { Sfx } from '../audio/engine';
+import type { WeaponId } from './weapons';
 
 export type FighterState = 'alive' | 'falling' | 'dead' | 'ghost';
 
@@ -37,11 +39,17 @@ export interface Fighter {
   ghostCd: number;
   flash: number;
 
+  weapon: WeaponId | null;
+  ammo: number;              // utilisations restantes (secondes d'essence pour la tronçonneuse)
+  revving: boolean;          // tronçonneuse en marche
+  weaponCd: number;
+
   root: Phaser.GameObjects.Container;
   shadow: Phaser.GameObjects.Ellipse;
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   veil: Phaser.GameObjects.Graphics; // bandeau triangulaire et flammes du fantôme
+  weaponImg: Phaser.GameObjects.Image;
 }
 
 export interface KillInfo { cause: DeathCause; killer?: string | null; dirX?: number; dirY?: number }
@@ -55,4 +63,6 @@ export interface Arena {
   shake(intensity: number, ms?: number): void;
   popText(x: number, y: number, text: string, color?: string): void;
   announce(text: string): void;
+  /** Bruitage, placé à gauche ou à droite selon x. */
+  sfx(name: Sfx, x?: number, vol?: number): void;
 }

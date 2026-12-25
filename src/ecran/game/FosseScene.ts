@@ -5,11 +5,14 @@ import type { HostNet, HostPlayer } from '../../shared/net/host';
 import { BTN, PLAYER_COLORS, type DeathCause, type RoundResult } from '../../shared/protocol';
 import { CHAR_VIEWBOX, type Part, type Pose, characterDataUrl, partDataUrl } from '../../shared/art/character';
 import { BL, BR, DEPTH, STAGE_THICKNESS, TL, TR, WORLD_H, WORLD_W, edges, floorDist, onStage, pt } from './geometry';
-import type { Arena, Fighter, KillInfo } from './fighter';
+import type { Fighter, KillInfo } from './fighter';
 import { Gore } from './gore';
 import { Hazards } from './hazards';
 import { Hud } from './hud';
 import { NOBODY, SUDDEN, deathLine, winLine } from './lines';
+import { Armory, type Combat, WEAPONS, type WeaponId, weaponTexture } from './weapons';
+import { audio, type Sfx } from '../audio/engine';
+import { voice } from '../audio/voice';
 
 export { WORLD_W, WORLD_H };
 
@@ -34,12 +37,14 @@ const FB = "'Zen Maru Gothic', sans-serif";
 const poseKey = (p: { color: number; acc: string }, pose: Pose) => `c${p.color}-${p.acc}-${pose}`;
 const partKey = (p: { color: number; acc: string }, part: Part) => `p${p.color}-${p.acc}-${part}`;
 
-export class FosseScene extends Phaser.Scene implements Arena {
+export class FosseScene extends Phaser.Scene implements Combat {
   private round = -1;
   private order: Fighter[] = [];
   private byPid = new Map<string, Fighter>();
   private deaths: Fighter[] = [];
-  private gore!: Gore;
+  gore!: Gore;
+  private armory!: Armory;
+  private lastBig = '';
   private hazards!: Hazards;
   private hud!: Hud;
   private ready = false;
@@ -73,13 +78,19 @@ export class FosseScene extends Phaser.Scene implements Arena {
     this.clock = 0;
     this.sudden = false;
 
+    // pour les tests automatiques, en développement seulement
+    if (import.meta.env.DEV) (window as unknown as { __fosse?: FosseScene }).__fosse = this;
+
     this.drawStage();
     this.gore = new Gore(this);
     this.hazards = new Hazards(this);
     this.hud = new Hud(this);
+    this.armory = new Armory(this);
+    this.lastBig = '';
     this.hud.setTimer(ROUND_TIME, false);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      audio.stopLoops();
       if (this.onTexture) this.textures.off(Phaser.Textures.Events.ADD, this.onTexture);
       this.onTexture = undefined;
     });
@@ -168,7 +179,8 @@ export class FosseScene extends Phaser.Scene implements Arena {
       .setOrigin(0.5, -CHAR_VIEWBOX.y / CHAR_VIEWBOX.h).setScale(SPRITE_SCALE);
     const label = this.add.text(0, -112, p.name, { fontFamily: FB, fontSize: '20px', fontStyle: 'bold', color: PLAYER_COLORS[p.color] })
       .setOrigin(0.5, 1).setStroke('#141a3a', 6);
-    const root = this.add.container(x, y, [shadow, veil, sprite, label]).setDepth(DEPTH.actors + y);
+    const weaponImg = this.add.image(0, 0, 'w-batte').setVisible(false);
+    const root = this.add.container(x, y, [shadow, veil, sprite, weaponImg, label]).setDepth(DEPTH.actors + y);
     return {
       pid: p.pid, name: p.name, color: p.color, acc: p.acc, state: 'alive',
       x, y, z: 0, vz: 0, kvx: 0, kvy: 0, facing: 1, prevB: 0,
@@ -176,7 +188,8 @@ export class FosseScene extends Phaser.Scene implements Arena {
       holding: null, heldBy: null, grabT: 0, escape: 0,
       fallT: 0, fallCause: 'chute', fallHole: false,
       deadT: 0, diedAt: 0, cause: null, kills: 0, ghostCd: 0, flash: 0,
-      root, shadow, sprite, label, veil,
+      weapon: null, ammo: 0, revving: false, weaponCd: 0,
+      root, shadow, sprite, label, veil, weaponImg,
     };
   }
 
@@ -200,8 +213,15 @@ export class FosseScene extends Phaser.Scene implements Arena {
     this.introT += raw;
     if (this.introT < INTRO + 0.8) {
       const t = this.introT;
-      this.hud.big(t < 0.7 ? '3' : t < 1.4 ? '2' : t < INTRO ? '1' : 'BASTON !', t < INTRO ? '#ffb347' : '#ff5a36');
+      const big = t < 0.7 ? '3' : t < 1.4 ? '2' : t < INTRO ? '1' : 'BASTON !';
+      this.hud.big(big, t < INTRO ? '#ffb347' : '#ff5a36');
+      if (big !== this.lastBig) {
+        this.lastBig = big;
+        if (t < INTRO) this.sfx('beep');
+        else { this.sfx('go'); voice.say('Baston !', true); }
+      }
     } else this.hud.big(null);
+    audio.music(this.sudden ? 'sudden' : fighting ? 'fight' : 'lobby');
 
     if (fighting && this.endT < 0) {
       this.matchT += dt;
@@ -213,6 +233,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
       for (const f of this.order) this.step(f, dt, fighting);
       this.separate();
       if (fighting) this.hazards.update(dt, this);
+      this.armory.update(dt, this, fighting && this.endT < 0, this.clock, this.sudden);
       this.gore.update(dt);
     }
     for (const f of this.order) this.render(f);
@@ -225,7 +246,8 @@ export class FosseScene extends Phaser.Scene implements Arena {
     this.sudden = true;
     this.hazards.startSudden();
     this.hud.announce('MORT SUBITE');
-    this.hud.comment(SUDDEN);
+    this.comment(SUDDEN, true);
+    this.sfx('sudden');
     this.shake(0.008, 400);
   }
 
@@ -238,10 +260,11 @@ export class FosseScene extends Phaser.Scene implements Arena {
       this.endT = 1.4;
       const w = alive[0];
       if (w) {
-        this.hud.comment(winLine(w.name));
+        this.comment(winLine(w.name), true);
+        this.sfx('win');
         this.hud.announce(`${w.name} survit à La Fosse !`);
       } else {
-        this.hud.comment(NOBODY);
+        this.comment(NOBODY, true);
         this.hud.announce('Personne ne survit');
       }
       return;
@@ -266,7 +289,9 @@ export class FosseScene extends Phaser.Scene implements Arena {
   private step(f: Fighter, dt: number, fighting: boolean): void {
     const p = this.net.players.get(f.pid);
     const inp = p && p.connected && fighting ? p.input : { x: 0, y: 0, b: 0 };
-    const pressed = inp.b & ~f.prevB;
+    const tap = p && p.connected && fighting ? p.input.tap : 0;
+    if (p) p.input.tap = 0;
+    const pressed = (inp.b & ~f.prevB) | tap;
     f.prevB = inp.b;
 
     f.dashCd = Math.max(0, f.dashCd - dt);
@@ -275,6 +300,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     f.stun = Math.max(0, f.stun - dt);
     f.flash = Math.max(0, f.flash - dt);
     f.ghostCd = Math.max(0, f.ghostCd - dt);
+    f.weaponCd = Math.max(0, f.weaponCd - dt);
 
     switch (f.state) {
       case 'alive': this.stepAlive(f, dt, inp, pressed); break;
@@ -287,7 +313,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     }
   }
 
-  private stepAlive(f: Fighter, dt: number, inp: { x: number; y: number }, pressed: number): void {
+  private stepAlive(f: Fighter, dt: number, inp: { x: number; y: number; b: number }, pressed: number): void {
     // tenu à bout de bras : on se débat en martelant les boutons
     if (f.heldBy) {
       const h = f.heldBy;
@@ -303,7 +329,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     const control = f.stun <= 0;
     let vx = 0, vy = 0;
     if (control) {
-      const k = f.holding ? 0.7 : 1;
+      const k = f.holding ? 0.7 : f.revving ? 0.6 : 1;
       vx = inp.x * SPEED * k;
       vy = inp.y * SPEED * 0.8 * k;
       if (Math.abs(inp.x) > 0.15) f.facing = inp.x > 0 ? 1 : -1;
@@ -314,18 +340,21 @@ export class FosseScene extends Phaser.Scene implements Arena {
         f.kvx = dx * DASH_SPEED; f.kvy = dy * DASH_SPEED * 0.8;
         f.dashCd = DASH_CD;
         f.dashHit.clear();
+        this.sfx('whoosh', f.x);
       }
-      if (pressed & BTN.jump && f.z === 0) f.vz = JUMP_SPEED;
+      if (pressed & BTN.jump && f.z === 0) { f.vz = JUMP_SPEED; this.sfx('jump', f.x); }
       if (pressed & BTN.punch) {
         if (f.holding) this.throwHeld(f, inp);
+        else if (f.weapon) this.armory.trigger(f, this, inp);
         else if (f.punchCd === 0) this.punch(f);
       }
       if (pressed & BTN.interact) {
         if (f.holding) this.throwHeld(f, inp);
         else if (this.hazards.nearLever(f)) this.pullLever(f);
-        else this.tryGrab(f);
+        else if (!this.armory.pickup(f, this)) this.tryGrab(f);
       }
     }
+    this.armory.chainsaw(f, this, dt, control && !!(inp.b & BTN.punch));
     if (f.holding) {
       f.grabT += dt;
       if (f.grabT > 2.2) this.throwHeld(f, inp);
@@ -415,6 +444,25 @@ export class FosseScene extends Phaser.Scene implements Arena {
       f.label.setVisible(true);
     }
 
+    const w = f.weapon;
+    f.weaponImg.setVisible(!!w && f.state === 'alive');
+    if (w) {
+      const tex = weaponTexture(w);
+      if (f.weaponImg.texture.key !== tex) f.weaponImg.setTexture(tex);
+      const swing = pose === 'punch';
+      const gun = w === 'fusil' || w === 'harpon' || w === 'tronco';
+      const hx = swing || gun ? 30 : 14;
+      const hy = gun ? -50 : swing ? -56 : -34;
+      const ang = gun ? (f.revving ? Math.sin(this.clock * 70) * 4 : 0) : swing ? -10 : w === 'grenade' ? 0 : 55;
+      const right = f.facing > 0;
+      f.weaponImg
+        .setOrigin(w === 'grenade' ? 0.5 : right ? 0.1 : 0.9, 0.5)
+        .setPosition(hx * f.facing, hy - lift)
+        .setFlipX(!right)
+        .setAngle(ang * f.facing)
+        .setScale(w === 'grenade' ? 0.8 : 0.78);
+    }
+
     f.veil.clear();
     if (ghost) {
       // tenkan (bandeau triangulaire blanc des fantômes) et deux feux follets
@@ -476,6 +524,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
         any = true;
       }
     }
+    this.sfx(any ? 'punch' : 'whoosh', f.x, any ? 1 : 0.35);
     if (any) {
       this.hitStop = 0.06;
       this.shake(0.004, 90);
@@ -484,7 +533,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
   }
 
   /** Coup reçu : plus on a de dégâts, plus on vole loin. */
-  private hit(o: Fighter, by: Fighter, dx: number, dy: number, dmg: number, base: number): void {
+  hit(o: Fighter, by: Fighter, dx: number, dy: number, dmg: number, base: number): void {
     if (o.holding) this.release(o, false);
     o.dmg += dmg;
     const len = Math.hypot(dx, dy) || 1;
@@ -513,6 +562,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     best.kvx = best.kvy = best.vz = 0;
     best.stun = 0;
     this.popText(f.x, f.y - 150, 'ガシッ', '#fff6e8');
+    this.sfx('grab', f.x);
   }
 
   private throwHeld(f: Fighter, inp: { x: number; y: number }): void {
@@ -537,6 +587,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     f.punchCd = PUNCH_CD;
     this.shake(0.005, 120);
     this.popText(f.x, f.y - 160, 'ブン', '#ffb347');
+    this.sfx('throw', f.x);
   }
 
   /** Lâche ce qu'on tient. escaped : la victime s'est libérée (petit saut, le porteur titube). */
@@ -552,13 +603,14 @@ export class FosseScene extends Phaser.Scene implements Arena {
     if (escaped) {
       holder.stun = 0.35;
       this.popText(o.x, o.y - 160, 'ニゲロ', '#06d6a0');
+      this.sfx('escape', o.x);
     }
   }
 
   private pullLever(f: Fighter): void {
     if (this.hazards.traps.pull(f.pid, this)) {
       this.popText(this.hazards.traps.leverPos.x, this.hazards.traps.leverPos.y - 70, 'ガチャ', '#ffb347');
-      this.hud.comment(`${f.name} a tiré le levier. Regardez où vous marchez.`);
+      this.comment(`${f.name} a tiré le levier. Regardez où vous marchez.`);
     }
   }
 
@@ -582,6 +634,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     best.stun = Math.max(best.stun, 0.2);
     best.lastHit = { pid: f.pid, t: this.clock };
     this.popText(best.x, best.y - 130, 'ヒュー', '#bfe6ff');
+    this.sfx('push', best.x);
   }
 
   private becomeGhost(f: Fighter): void {
@@ -593,6 +646,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     f.root.setVisible(true);
     this.net.setGhost(f.pid, true);
     this.popText(f.x, f.y - 140, 'おばけ', '#bfe6ff');
+    this.sfx('ghost', f.x, 0.8);
   }
 
   /* ------------------------------------------------------------ Arena (utilisé par les pièges) */
@@ -608,6 +662,8 @@ export class FosseScene extends Phaser.Scene implements Arena {
     f.vz = hole ? -80 : Math.min(f.vz, 0);
     f.punchT = 0;
     this.popText(f.x, f.y - 140, 'ギャー', '#ff8c8c');
+    this.sfx('scream', f.x);
+    this.sfx('fall', f.x, 0.7);
   }
 
   kill(f: Fighter, info: KillInfo): void {
@@ -621,8 +677,11 @@ export class FosseScene extends Phaser.Scene implements Arena {
       if (info.cause === 'trappe' && puller && this.clock - puller.t < 4 && puller.pid !== f.pid) killer = puller.pid;
       else if (f.lastHit && this.clock - f.lastHit.t < 5 && f.lastHit.pid !== f.pid) killer = f.lastHit.pid;
     }
+    if (killer === f.pid) killer = null;
     const k = killer ? this.byPid.get(killer) : undefined;
     if (k) k.kills++;
+    if (f.weapon) this.setWeapon(f, null);
+    f.revving = false;
 
     f.state = 'dead';
     f.deadT = 0;
@@ -630,7 +689,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
     f.cause = info.cause;
     this.deaths.push(f);
     this.gibs(f, info);
-    this.hud.comment(deathLine(info.cause, f.name, k?.name ?? null));
+    this.comment(deathLine(info.cause, f.name, k?.name ?? null));
   }
 
   /** Les morts, version gore. */
@@ -654,6 +713,49 @@ export class FosseScene extends Phaser.Scene implements Arena {
         piece('arm', -dir * 280, 70, 480, 60);
         piece('legs', (Math.random() - 0.5) * 120, 30, 200, 10);
         this.popText(x, y - 150, 'ズバッ', '#ff2a3c');
+        this.sfx('cut', x); this.sfx('gore', x);
+        break;
+      }
+      case 'tronconneuse': {
+        const dir = info.dirX ?? 1;
+        this.gore.burst(x, y - 60 - z, 70);
+        this.gore.burst(x, y - 40 - z, 40);
+        this.gore.splat(x, y, 50);
+        this.gore.splat(x + dir * 50, y + 4, 24);
+        piece('head', dir * 260, -40, 560, 90);
+        piece('torso', dir * 200, 30, 300, 55);
+        piece('arm', dir * 380, -100, 420, 60);
+        piece('arm', dir * 340, 90, 380, 60);
+        piece('legs', -dir * 60, 0, 120, 10);
+        this.popText(x, y - 150, 'ギュイーン', '#ff2a3c');
+        this.shake(0.012, 260);
+        this.sfx('gore', x);
+        break;
+      }
+      case 'fusil': {
+        const dir = info.dirX ?? 1;
+        // la tête disparaît : seulement une gerbe dans le sens du tir
+        for (let i = 0; i < 3; i++) this.gore.burst(x + dir * i * 20, y - 95 - z, 40);
+        this.gore.splat(x + dir * 40, y, 34);
+        this.gore.splat(x + dir * 110, y + 6, 22);
+        this.gore.splat(x + dir * 170, y - 4, 14);
+        piece('torso', dir * 420, 20, 260, 55);
+        piece('arm', dir * 520, -80, 340, 60);
+        piece('arm', dir * 480, 70, 300, 60);
+        piece('legs', dir * 120, 0, 120, 10);
+        this.popText(x, y - 150, 'ドカン', '#ff2a3c');
+        this.sfx('gore', x);
+        break;
+      }
+      case 'grenade': {
+        this.gore.splat(x, y, 64);
+        for (let i = 0; i < 4; i++) this.gore.burst(x, y - 40 - i * 20, 40);
+        const parts: Part[] = ['head', 'torso', 'arm', 'arm', 'legs'];
+        parts.forEach((part, i) => {
+          const a = (i / parts.length) * Math.PI * 2 + Math.random();
+          piece(part, Math.cos(a) * 520, Math.sin(a) * 300, 700 + Math.random() * 300, 30);
+        });
+        this.sfx('gore', x);
         break;
       }
       case 'presse':
@@ -666,6 +768,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
         piece('arm', 480, -100, 160, 6);
         this.shake(0.022, 360);
         this.popText(x, y - 120, 'グシャ', '#ff2a3c');
+        this.sfx('gore', x);
         break;
       case 'trappe':
         this.time.delayedCall(380, () => {
@@ -673,6 +776,7 @@ export class FosseScene extends Phaser.Scene implements Arena {
           this.gore.splat(x + 52, y + 8, 18);
           this.gore.splat(x - 50, y - 4, 14);
           this.shake(0.006, 160);
+          this.sfx('splat', x);
         });
         this.time.delayedCall(640, () => this.popText(x, y - 40, 'グチャ', '#ff2a3c'));
         break;
@@ -692,6 +796,27 @@ export class FosseScene extends Phaser.Scene implements Arena {
 
   announce(text: string): void {
     this.hud.announce(text);
+  }
+
+  sfx(name: Sfx, x?: number, vol = 1): void {
+    audio.play(name, x === undefined ? 0 : x / (WORLD_W / 2) - 1, vol);
+  }
+
+  /** Commentaire écrit en bas à gauche, et lu à voix haute. */
+  private comment(text: string, urgent = false): void {
+    this.hud.comment(text);
+    voice.say(text, urgent);
+  }
+
+  setWeapon(f: Fighter, w: WeaponId | null, ammo?: number): void {
+    f.weapon = w;
+    f.ammo = w ? ammo ?? WEAPONS[w].uses : 0;
+    if (!w) f.revving = false;
+    const label = !w ? null
+      : w === 'tronco' ? `${WEAPONS[w].name} · ${Math.ceil(f.ammo)} s`
+      : w === 'grenade' ? WEAPONS[w].name
+      : `${WEAPONS[w].name} · ${f.ammo}`;
+    this.net.setWeapon(f.pid, label);
   }
 }
 

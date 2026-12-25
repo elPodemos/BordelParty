@@ -14,6 +14,19 @@ npm run dev
 2. Scannez le QR avec chaque téléphone, sur le même wifi.
 3. Le premier téléphone connecté est l'**hôte** : il lance la partie, la met en pause et revient au salon.
 
+## Son et commentateur
+
+Le navigateur bloque le son tant qu'on n'a pas cliqué : cliquez sur le bouton rouge en haut à droite de l'écran (ou appuyez sur une touche).
+Touche **M** : couper ou remettre le son. Touche **V** : couper ou remettre la voix du commentateur.
+Tous les sons et la musique sont générés par le navigateur ; la voix est la synthèse vocale française du système (elle est plus naturelle dans Chrome ou Edge).
+
+## Commandes de La Fosse
+
+- **Joystick** : se déplacer. **Saut**, **Dash** (bouscule ceux qu'on traverse).
+- **Coup** : frapper, ou utiliser l'arme en main (maintenir pour la tronçonneuse).
+- **Agir** : ramasser une arme, attraper un joueur puis le lancer, tirer le levier des trappes.
+- Mort, on devient fantôme : **Coup** pousse les vivants, **Agir** près du levier ouvre les trappes.
+
 ## En ligne (GitHub Pages)
 
 Chaque push sur `main` déclenche `.github/workflows/deploy.yml`, qui construit le site et le publie.

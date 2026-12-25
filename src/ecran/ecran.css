@@ -89,3 +89,14 @@
 .rank-cause { font-size: 13px; color: var(--cream-dim); min-height: 2.4em; }
 .rank-kills { font-size: 15px; font-weight: 700; color: var(--cream); }
 .results-hint { font-size: 20px; color: var(--cream-dim); margin: 0; }
+
+/* Boutons du son, en haut à droite */
+.soundbar { position: fixed; top: 14px; right: 14px; z-index: 20; display: flex; gap: 8px; }
+.soundbar button, .soundbar.unlock {
+  font: 700 14px var(--font-body); color: var(--cream); background: rgba(20, 26, 58, 0.88);
+  border: 1.5px solid rgba(255, 179, 71, 0.6); border-radius: 999px; padding: 7px 14px; cursor: pointer;
+}
+.soundbar button.off { color: var(--cream-dim); border-color: rgba(255, 246, 232, 0.25); text-decoration: line-through; }
+.soundbar.unlock { font-size: 18px; padding: 12px 20px; background: var(--torii); border-color: var(--gold); animation: nudge 1.6s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: scale(1.05); } }
+@media (prefers-reduced-motion: reduce) { .soundbar.unlock { animation: none; } }

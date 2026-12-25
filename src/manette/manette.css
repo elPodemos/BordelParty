@@ -111,3 +111,8 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
   background: rgba(191, 208, 255, 0.16); border: 1px solid rgba(191, 208, 255, 0.5); color: #e6ecff;
   padding: 8px 14px; border-radius: 999px; font-size: 14px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* Arme en main : son nom remplace « Coup » */
+.btn-weapon { display: flex; flex-direction: column; align-items: center; line-height: 1.1; gap: 2px; padding: 0 6px; text-align: center; }
+.btn-weapon span { font-size: 14px; }
+.btn-weapon small { font-size: 11px; font-weight: 600; opacity: 0.85; }

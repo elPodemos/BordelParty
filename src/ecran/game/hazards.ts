@@ -2,6 +2,7 @@
 import Phaser from 'phaser';
 import { DEPTH, edges, floorDist, pt, quad, uv } from './geometry';
 import type { Arena, Fighter } from './fighter';
+import { audio } from '../audio/engine';
 
 function makeTextures(scene: Phaser.Scene): void {
   if (!scene.textures.exists('saw')) {
@@ -137,6 +138,7 @@ class Crusher {
     }
     this.phase = 'warn';
     this.t = 1.3;
+    arena.sfx('warn', this.tx);
     this.warn.setPosition(this.tx, this.ty).setVisible(true);
     this.mark.setVisible(true);
   }
@@ -149,6 +151,7 @@ class Crusher {
 
   private impact(arena: Arena): void {
     arena.shake(0.018, 320);
+    arena.sfx('crush', this.tx);
     for (const f of arena.fighters) {
       if (f.state !== 'alive' || f.z > 60) continue;
       if (floorDist(f.x, f.y, this.tx, this.ty) < 80) arena.kill(f, { cause: 'presse' });
@@ -159,7 +162,7 @@ class Crusher {
 /* ------------------------------------------------------------ trappes et levier */
 
 type TrapPhase = 'closed' | 'warn' | 'open';
-const TRAPS: [number, number, number, number][] = [
+export const TRAPS: [number, number, number, number][] = [
   [0.13, 0.62, 0.26, 0.86],
   [0.70, 0.16, 0.82, 0.38],
   [0.47, 0.50, 0.57, 0.68],
@@ -194,6 +197,7 @@ class Trapdoors {
     this.t = 0.45;
     this.leverCd = 6;
     this.puller = { pid, t: arena.clock };
+    arena.sfx('lever', this.leverPos.x);
     arena.announce('Quelqu’un a tiré le levier !');
     return true;
   }
@@ -208,8 +212,8 @@ class Trapdoors {
     this.t -= dt;
     this.leverCd = Math.max(0, this.leverCd - dt);
     if (this.t <= 0) {
-      if (this.phase === 'closed') { this.phase = 'warn'; this.t = 1.2; }
-      else if (this.phase === 'warn') { this.phase = 'open'; this.t = 2.4; arena.shake(0.004, 120); }
+      if (this.phase === 'closed') { this.phase = 'warn'; this.t = 1.2; arena.sfx('trapWarn'); }
+      else if (this.phase === 'warn') { this.phase = 'open'; this.t = 2.4; arena.shake(0.004, 120); arena.sfx('trapOpen'); }
       else { this.phase = 'closed'; this.t = arena.sudden ? 3.5 : 7.5; }
     }
     const knob = this.lever.getData('knob') as Phaser.GameObjects.Arc;
@@ -272,6 +276,10 @@ export class Hazards {
 
   update(dt: number, arena: Arena): void {
     for (const s of this.saws) s.update(dt, arena);
+    // sifflement des scies, un peu plus fort en mort subite
+    const active = this.saws.filter((s) => s.active);
+    const pan = active.length ? active[0].x / 640 - 1 : 0;
+    audio.loop('saw', active.length * (arena.sudden ? 0.05 : 0.035), pan);
     this.crusher.update(dt, arena);
     this.traps.update(dt, arena);
   }

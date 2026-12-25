@@ -18,6 +18,16 @@ const ALONE: Record<DeathCause, string[]> = {
     '{v} est désormais disponible en format galette.',
     'La presse est tombée sur {v}. Il ne reste qu’un joli tapis rouge.',
   ],
+  tronconneuse: [
+    '{v} a joué avec la tronçonneuse. La tronçonneuse a gagné.',
+  ],
+  fusil: [
+    '{v} a regardé dans le canon pour voir. Il n’y a plus rien à voir.',
+  ],
+  grenade: [
+    '{v} a gardé sa grenade un peu trop longtemps. On retrouvera des bouts jusqu’au Nouvel An.',
+    'La grenade de {v} lui est revenue en pleine figure. Le karma, version explosive.',
+  ],
   trappe: [
     '{v} est passé à la trappe. Littéralement.',
     '{v} a disparu dans le plancher. On n’en parle plus.',
@@ -39,6 +49,21 @@ const KILLED: Record<DeathCause, string[]> = {
   presse: [
     '{k} a coincé {v} sous la presse. Crêpe party chez {k}.',
     '{v} a été aplati avec l’aimable participation de {k}.',
+  ],
+  tronconneuse: [
+    '{k} a sorti la tronçonneuse. {v} est maintenant livré en kit.',
+    '{k} découpe {v} en deux à la tronçonneuse. Massacre au matsuri.',
+    'Vroum vroum. {k} a transformé {v} en tartare.',
+  ],
+  fusil: [
+    '{k} a tiré sur {v} à bout portant. La tête de {v} est partie en vacances.',
+    'Boum. {k} vient de repeindre l’estrade avec {v}.',
+    '{k} a un fusil, {v} avait un visage. Avait.',
+  ],
+  grenade: [
+    '{k} a offert une grenade à {v}. Petit cadeau, gros effet.',
+    'La grenade de {k} a éparpillé {v} aux quatre coins du matsuri.',
+    '{k} et sa grenade ont fait de {v} un feu d’artifice. En avance pour le Nouvel An.',
   ],
   trappe: [
     '{k} a tiré le levier. Adieu {v}, on t’aimait bien. Un peu.',

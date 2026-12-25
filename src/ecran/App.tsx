@@ -1,18 +1,28 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { HostNet } from '../shared/net/host';
 import { Lobby } from './Lobby';
 import { GameView } from './GameView';
 import { Results } from './Results';
+import { SoundBar } from './SoundBar';
+import { audio } from './audio/engine';
+import { voice } from './audio/voice';
 
 export function App({ net }: { net: HostNet }) {
   const snap = useSyncExternalStore(net.subscribe, net.getSnapshot);
-  if (snap.phase === 'lobby') return <Lobby snap={snap} />;
+  // En partie, c'est la scène qui choisit la musique (combat, mort subite).
+  useEffect(() => {
+    if (snap.phase !== 'playing') { audio.music('lobby'); audio.stopLoops(); }
+    if (snap.phase === 'lobby' || snap.phase === 'paused') voice.stop();
+  }, [snap.phase]);
+
+  if (snap.phase === 'lobby') return <><Lobby snap={snap} /><SoundBar /></>;
 
   const missing = snap.players.filter((p) => !p.connected);
   const host = snap.players.find((p) => p.pid === snap.hostPid);
   return (
     <div className="game-wrap">
       <GameView net={net} />
+      <SoundBar />
       {missing.length > 0 && (
         <div className="banner" role="status">
           {missing.map((p) => p.name).join(', ')} {missing.length > 1 ? 'sont déconnectés' : 'est déconnecté'} : rescanne le QR pour revenir.

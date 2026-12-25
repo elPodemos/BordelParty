@@ -31,6 +31,7 @@ export interface PlayerPublic {
   acc: AccessoryId;
   connected: boolean;
   ghost: boolean; // mort pendant la manche en cours : il joue en fantôme
+  weapon: string | null; // arme en main, affichée sur la manette (ex. « Poêle · 7 »)
 }
 
 export interface RoundResult {
@@ -40,7 +41,7 @@ export interface RoundResult {
   ranking: { pid: string; kills: number; cause: DeathCause | null }[]; // du gagnant au premier mort
 }
 
-export type DeathCause = 'chute' | 'scie' | 'presse' | 'trappe';
+export type DeathCause = 'chute' | 'scie' | 'presse' | 'trappe' | 'tronconneuse' | 'fusil' | 'grenade';
 
 export interface Profile {
   name: string;
@@ -85,4 +86,7 @@ export const CAUSE_LABELS: Record<DeathCause, string> = {
   scie: 'Découpe à la scie',
   presse: 'Écrasement sous la presse',
   trappe: 'Chute dans la trappe',
+  tronconneuse: 'Découpe à la tronçonneuse',
+  fusil: 'Coup de fusil à bout portant',
+  grenade: 'Explosion de grenade',
 };

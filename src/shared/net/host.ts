@@ -11,7 +11,7 @@ import { Store } from './store';
 
 export interface HostPlayer extends PlayerPublic {
   joinedAt: number;
-  input: { x: number; y: number; b: number; q: number };
+  input: { x: number; y: number; b: number; q: number; tap: number }; // tap : appuis reçus depuis la dernière image (un appui très bref n'est pas perdu)
   ctrl?: DataConnection;
 }
 
@@ -46,6 +46,14 @@ export class HostNet extends Store<HostSnapshot> {
     const p = this.players.get(pid);
     if (!p || p.ghost === ghost) return;
     p.ghost = ghost;
+    this.refresh();
+  }
+
+  /** Arme en main (null : mains nues). Envoyé seulement quand le texte change. */
+  setWeapon(pid: string, weapon: string | null): void {
+    const p = this.players.get(pid);
+    if (!p || p.weapon === weapon) return;
+    p.weapon = weapon;
     this.refresh();
   }
 
@@ -106,7 +114,8 @@ export class HostNet extends Store<HostSnapshot> {
         const m = raw as InputMsg;
         const p = this.players.get(pid);
         if (!p || !m || m.t !== 'i' || typeof m.q !== 'number' || m.q <= p.input.q) return;
-        p.input = { x: clamp1(m.x), y: clamp1(m.y), b: (m.b | 0) & 15, q: m.q };
+        const b = (m.b | 0) & 15;
+        p.input = { x: clamp1(m.x), y: clamp1(m.y), b, q: m.q, tap: p.input.tap | (b & ~p.input.b) };
       });
       return;
     }
@@ -127,7 +136,7 @@ export class HostNet extends Store<HostSnapshot> {
           if (this.players.size >= MAX_PLAYERS) return this.refuse(conn, 'full');
           player = {
             pid, name: cleanName(m.name), color: this.freeColor(m.color, pid), acc: isAccessory(m.acc) ? m.acc : 'aucun',
-            connected: true, ghost: false, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1 },
+            connected: true, ghost: false, weapon: null, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1, tap: 0 },
           };
           this.players.set(pid, player);
         }
@@ -136,7 +145,7 @@ export class HostNet extends Store<HostSnapshot> {
         if (player.ctrl && player.ctrl !== conn) player.ctrl.close();
         player.ctrl = conn;
         player.connected = true;
-        player.input = { x: 0, y: 0, b: 0, q: -1 }; // nouvelle session : les numéros de séquence repartent de zéro
+        player.input = { x: 0, y: 0, b: 0, q: -1, tap: 0 }; // nouvelle session : les numéros de séquence repartent de zéro
         this.refresh();
         break;
       }
@@ -162,14 +171,14 @@ export class HostNet extends Store<HostSnapshot> {
   hostAction(a: HostAction): void {
     const phase = this.phase;
     if (a === 'start' && (phase === 'lobby' || phase === 'ended') && this.connectedCount() > 0) {
-      for (const p of this.players.values()) { p.ghost = false; p.input = { x: 0, y: 0, b: 0, q: p.input.q }; }
+      for (const p of this.players.values()) { p.ghost = false; p.weapon = null; p.input = { x: 0, y: 0, b: 0, q: p.input.q, tap: 0 }; }
       this.set({ phase: 'playing', roundId: this.snap.roundId + 1, result: null });
     }
     else if (a === 'pause' && phase === 'playing') this.set({ phase: 'paused' });
     else if (a === 'resume' && phase === 'paused') this.set({ phase: 'playing' });
     else if (a === 'lobby' && phase !== 'lobby') {
       this.set({ phase: 'lobby', result: null });
-      for (const p of this.players.values()) p.ghost = false;
+      for (const p of this.players.values()) { p.ghost = false; p.weapon = null; }
       for (const [pid, pl] of this.players) if (!pl.connected) this.scheduleRemoval(pid);
     } else return;
     this.refresh();
@@ -180,7 +189,7 @@ export class HostNet extends Store<HostSnapshot> {
     if (!p || p.ctrl !== conn) return;
     p.ctrl = undefined;
     p.connected = false;
-    p.input = { x: 0, y: 0, b: 0, q: p.input.q };
+    p.input = { x: 0, y: 0, b: 0, q: p.input.q, tap: 0 };
     // En partie, le joueur garde sa place indéfiniment (l'hôte peut mettre en pause pour l'attendre).
     if (this.phase === 'lobby') this.scheduleRemoval(pid);
     this.refresh();
@@ -228,7 +237,7 @@ export class HostNet extends Store<HostSnapshot> {
     }
     const players = [...this.players.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
-      .map(({ pid, name, color, acc, connected, ghost }) => ({ pid, name, color, acc, connected, ghost }));
+      .map(({ pid, name, color, acc, connected, ghost, weapon }) => ({ pid, name, color, acc, connected, ghost, weapon }));
     this.set({ players, hostPid });
     const msg: HostMsg = { t: 'state', phase: this.snap.phase, players, hostPid, result: this.snap.result };
     for (const p of this.players.values()) if (p.ctrl) this.send(p.ctrl, msg);

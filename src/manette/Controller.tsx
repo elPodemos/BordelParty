@@ -124,7 +124,11 @@ export function Controller({ net, snap, me }: Props) {
       <div className="pad">
         {BUTTONS.map((b) => (
           <button key={b.id} type="button" className={`pad-btn ${b.id}`} onPointerDown={btnDown(b.bit)} onPointerUp={btnUp} onPointerCancel={btnUp} onLostPointerCapture={btnUp}>
-            {b.label}
+            {b.id === 'punch' && me.weapon && !me.ghost ? (
+              <span className="btn-weapon"><span>{me.weapon.split(' · ')[0]}</span>{me.weapon.includes(' · ') && <small>{me.weapon.split(' · ')[1]}</small>}</span>
+            ) : b.id === 'interact' && !me.ghost && playing ? (
+              <span className="btn-weapon"><span>Agir</span><small>prendre · lancer</small></span>
+            ) : b.label}
           </button>
         ))}
       </div>
