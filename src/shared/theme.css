@@ -1,0 +1,56 @@
+/* Thème « Matsuri de Sang » */
+:root {
+  --night: #141a3a;
+  --night-deep: #0c1030;
+  --panel: rgba(20, 26, 58, 0.92);
+  --cream: #fff6e8;
+  --cream-dim: #ffd9b0;
+  --muted: #c9b79a;
+  --gold: #ffb347;
+  --lantern: #ff5a36;
+  --torii: #c8102e;
+  --sakura: #ffb7d0;
+  --green: #06d6a0;
+  --wood: #c98b4f;
+  --font-display: 'Reggae One', system-ui, sans-serif;
+  --font-body: 'Zen Maru Gothic', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body {
+  background: var(--night);
+  color: var(--cream);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; }
+.display { font-family: var(--font-display); font-weight: 400; }
+.label { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cream-dim); }
+
+.panel {
+  background: var(--panel);
+  border: 2px solid var(--gold);
+  border-radius: 14px;
+  box-shadow: 0 0 24px rgba(255, 90, 54, 0.25);
+}
+
+.btn {
+  appearance: none;
+  border: 2px solid var(--gold);
+  background: rgba(255, 179, 71, 0.12);
+  color: var(--cream);
+  border-radius: 999px;
+  padding: 12px 22px;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 48px;
+}
+.btn:focus-visible { outline: 3px solid var(--sakura); outline-offset: 2px; }
+.btn.primary { background: var(--torii); border-color: var(--torii); color: var(--cream); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

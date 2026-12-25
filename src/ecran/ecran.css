@@ -1,0 +1,70 @@
+/* ---------- Décor */
+.backdrop { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.lantern-glow { filter: drop-shadow(0 0 10px rgba(255, 120, 60, 0.9)); animation: flicker 3.2s ease-in-out infinite; }
+.petal { animation-name: drift; animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-direction: alternate; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 45% { opacity: 0.86; } 55% { opacity: 0.95; } }
+@keyframes drift { from { translate: 0 0; } to { translate: 60px 90px; } }
+
+/* ---------- Salon */
+.lobby { position: relative; min-height: 100%; overflow: hidden; }
+.lobby-inner {
+  position: relative; z-index: 1; min-height: 100vh; padding: 32px 48px 40px;
+  display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 28px 40px;
+}
+.lobby-head { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.brand { margin: 0; font-size: clamp(48px, 6vw, 88px); line-height: 1; color: var(--gold); text-shadow: 0 4px 0 #6b3a1c, 0 0 30px rgba(255, 90, 54, 0.55); }
+.lobby-game { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.lobby-game .display { font-size: 36px; color: var(--cream); }
+
+.join { align-self: start; padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.qr { width: 100%; max-width: 300px; aspect-ratio: 1; border-radius: 10px; display: block; }
+.qr-empty { background: rgba(255, 246, 232, 0.08); }
+.code { font-size: 64px; letter-spacing: 0.14em; line-height: 1; color: var(--cream); }
+.net-state { font-size: 15px; color: var(--muted); }
+.net-state.ready { color: var(--green); }
+.net-state.offline { color: #ff8c8c; }
+.warn { font-size: 14px; color: #ffd166; line-height: 1.4; }
+
+.roster { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.roster-head { display: flex; justify-content: space-between; align-items: baseline; }
+.count { font-size: 18px; color: var(--cream-dim); }
+.slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.slot {
+  position: relative; min-height: 230px; border-radius: 16px; border: 3px solid rgba(255, 246, 232, 0.12);
+  background: rgba(12, 16, 48, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 10px 10px 14px;
+}
+.slot.filled { animation: pop 0.45s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.slot.empty { border-style: dashed; justify-content: center; }
+.slot.gone { opacity: 0.55; }
+.slot-char { width: 75%; max-width: 150px; height: auto; }
+.slot-name { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crown { color: var(--gold); font-size: 20px; }
+.slot-tag { position: absolute; top: 10px; left: 10px; font-size: 12px; background: #ff8c8c; color: #141a3a; padding: 2px 8px; border-radius: 99px; font-weight: 700; }
+.slot-wait { color: var(--muted); font-size: 16px; }
+.lobby-hint { font-size: 18px; color: var(--cream-dim); }
+
+@media (max-width: 1000px) {
+  .lobby-inner { grid-template-columns: 1fr; padding: 24px; }
+  .slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- Partie */
+.game-wrap { position: fixed; inset: 0; overflow: hidden; }
+.game-canvas { position: absolute; inset: 0; z-index: 1; }
+.banner {
+  position: absolute; z-index: 3; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: #c8102e; color: var(--cream); padding: 12px 22px; border-radius: 999px; font-size: 18px; font-weight: 700; max-width: 90vw; text-align: center;
+}
+.pause-screen {
+  position: absolute; inset: 0; z-index: 4; background: rgba(12, 16, 48, 0.78);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px;
+}
+.pause-title { font-size: 120px; line-height: 1; color: var(--gold); text-shadow: 0 6px 0 #6b3a1c; }
+.pause-sub { font-size: 22px; max-width: 760px; color: var(--cream); }
+.pause-code { font-size: 18px; color: var(--cream-dim); }
+.pause-code strong { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.1em; font-size: 26px; color: var(--cream); }
+
+/* Dans le salon, le décor reste discret pour que les joueurs ressortent. */
+.lobby .backdrop { opacity: 0.5; }
+.lobby-game .display { text-shadow: 0 3px 0 #141a3a, 0 0 18px #141a3a; }

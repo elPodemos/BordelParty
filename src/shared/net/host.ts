@@ -1,0 +1,223 @@
+// L'écran principal fait office de serveur : il garde l'état officiel de la partie.
+// Chaque téléphone ouvre deux connexions : « ctrl » (fiable : salon, pause…)
+// et « input » (rapide : joystick et boutons, les paquets perdus ne sont pas renvoyés).
+import Peer, { type DataConnection } from 'peerjs';
+import {
+  type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic,
+  MAX_PLAYERS, PLAYER_COLORS, cleanName, isAccessory,
+} from '../protocol';
+import { PEER_OPTIONS, peerIdFor, randomCode } from './peer';
+import { Store } from './store';
+
+export interface HostPlayer extends PlayerPublic {
+  joinedAt: number;
+  input: { x: number; y: number; b: number; q: number };
+  ctrl?: DataConnection;
+}
+
+export interface HostSnapshot {
+  status: 'connecting' | 'ready' | 'offline';
+  code: string;
+  phase: Phase;
+  players: PlayerPublic[];
+  hostPid: string | null;
+}
+
+const ROOM_KEY = 'bp-room';
+const LOBBY_GRACE_MS = 20_000; // un téléphone déconnecté dans le salon garde sa place 20 s
+
+export class HostNet extends Store<HostSnapshot> {
+  readonly players = new Map<string, HostPlayer>();
+  private peer?: Peer;
+  private removeTimers = new Map<string, number>();
+
+  constructor() {
+    super({ status: 'connecting', code: '', phase: 'lobby', players: [], hostPid: null });
+  }
+
+  get phase(): Phase { return this.snap.phase; }
+  get hostPid(): string | null { return this.snap.hostPid; }
+
+  /** Démarre le salon. Après un rechargement de la page, on réutilise le même code pour que les téléphones se reconnectent seuls. */
+  start(): void {
+    const saved = sessionStorage.getItem(ROOM_KEY);
+    this.open(saved ?? randomCode(), saved ? 8 : 0);
+  }
+
+  /** Ferme le salon (utile si on change de page ou pour les tests). */
+  stop(): void {
+    this.peer?.destroy();
+    this.peer = undefined;
+  }
+
+  private open(code: string, sameCodeRetries: number): void {
+    this.set({ code, status: 'connecting' });
+    const peer = new Peer(peerIdFor(code), PEER_OPTIONS);
+    this.peer = peer;
+
+    peer.on('open', () => {
+      sessionStorage.setItem(ROOM_KEY, code);
+      this.set({ status: 'ready' });
+    });
+    peer.on('connection', (conn) => this.onConnection(conn));
+    peer.on('disconnected', () => {
+      this.set({ status: 'offline' });
+      window.setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 1000);
+    });
+    peer.on('error', (err) => {
+      if (err.type === 'unavailable-id') {
+        // Le serveur garde l'ancien identifiant quelques secondes après un rechargement.
+        peer.destroy();
+        if (sameCodeRetries > 0) window.setTimeout(() => this.open(code, sameCodeRetries - 1), 1500);
+        else this.open(randomCode(), 0);
+        return;
+      }
+      if (err.type === 'peer-unavailable') return;
+      console.warn('[hôte] erreur réseau', err.type, err);
+      this.set({ status: 'offline' });
+      window.setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000);
+    });
+  }
+
+  private onConnection(conn: DataConnection): void {
+    const pid = (conn.metadata as { pid?: unknown } | undefined)?.pid;
+    if (typeof pid !== 'string' || pid.length > 64) { conn.close(); return; }
+
+    if (conn.label === 'input') {
+      conn.on('data', (raw) => {
+        const m = raw as InputMsg;
+        const p = this.players.get(pid);
+        if (!p || !m || m.t !== 'i' || typeof m.q !== 'number' || m.q <= p.input.q) return;
+        p.input = { x: clamp1(m.x), y: clamp1(m.y), b: (m.b | 0) & 15, q: m.q };
+      });
+      return;
+    }
+
+    conn.on('data', (raw) => this.onCtrl(pid, conn, raw as ClientMsg));
+    conn.on('close', () => this.onCtrlClosed(pid, conn));
+    conn.on('error', () => this.onCtrlClosed(pid, conn));
+  }
+
+  private onCtrl(pid: string, conn: DataConnection, m: ClientMsg): void {
+    if (!m || typeof m !== 'object') return;
+    const p = this.players.get(pid);
+    switch (m.t) {
+      case 'hello': {
+        let player = p;
+        if (!player) {
+          if (this.phase !== 'lobby') return this.refuse(conn, 'locked');
+          if (this.players.size >= MAX_PLAYERS) return this.refuse(conn, 'full');
+          player = {
+            pid, name: cleanName(m.name), color: this.freeColor(m.color, pid), acc: isAccessory(m.acc) ? m.acc : 'aucun',
+            connected: true, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1 },
+          };
+          this.players.set(pid, player);
+        }
+        const t = this.removeTimers.get(pid);
+        if (t) { clearTimeout(t); this.removeTimers.delete(pid); }
+        if (player.ctrl && player.ctrl !== conn) player.ctrl.close();
+        player.ctrl = conn;
+        player.connected = true;
+        player.input = { x: 0, y: 0, b: 0, q: -1 }; // nouvelle session : les numéros de séquence repartent de zéro
+        this.refresh();
+        break;
+      }
+      case 'profile': {
+        if (!p || this.phase !== 'lobby') return;
+        p.name = cleanName(m.name);
+        if (isAccessory(m.acc)) p.acc = m.acc;
+        if (m.color !== p.color && this.isColorFree(m.color, pid)) p.color = m.color;
+        this.refresh();
+        break;
+      }
+      case 'host': {
+        if (pid !== this.hostPid) return;
+        this.hostAction(m.a);
+        break;
+      }
+      case 'ping':
+        this.send(conn, { t: 'pong', s: m.s });
+        break;
+    }
+  }
+
+  hostAction(a: HostAction): void {
+    const phase = this.phase;
+    if (a === 'start' && phase === 'lobby' && this.connectedCount() > 0) this.set({ phase: 'playing' });
+    else if (a === 'pause' && phase === 'playing') this.set({ phase: 'paused' });
+    else if (a === 'resume' && phase === 'paused') this.set({ phase: 'playing' });
+    else if (a === 'lobby' && phase !== 'lobby') {
+      this.set({ phase: 'lobby' });
+      for (const [pid, pl] of this.players) if (!pl.connected) this.scheduleRemoval(pid);
+    } else return;
+    this.refresh();
+  }
+
+  private onCtrlClosed(pid: string, conn: DataConnection): void {
+    const p = this.players.get(pid);
+    if (!p || p.ctrl !== conn) return;
+    p.ctrl = undefined;
+    p.connected = false;
+    p.input = { x: 0, y: 0, b: 0, q: p.input.q };
+    // En partie, le joueur garde sa place indéfiniment (l'hôte peut mettre en pause pour l'attendre).
+    if (this.phase === 'lobby') this.scheduleRemoval(pid);
+    this.refresh();
+  }
+
+  private scheduleRemoval(pid: string): void {
+    if (this.removeTimers.has(pid)) return;
+    this.removeTimers.set(pid, window.setTimeout(() => {
+      this.removeTimers.delete(pid);
+      const p = this.players.get(pid);
+      if (p && !p.connected && this.phase === 'lobby') { this.players.delete(pid); this.refresh(); }
+    }, LOBBY_GRACE_MS));
+  }
+
+  private refuse(conn: DataConnection, reason: 'full' | 'locked'): void {
+    this.send(conn, { t: 'refused', reason });
+    window.setTimeout(() => conn.close(), 500);
+  }
+
+  private connectedCount(): number {
+    let n = 0;
+    for (const p of this.players.values()) if (p.connected) n++;
+    return n;
+  }
+
+  private isColorFree(c: unknown, pid: string): c is number {
+    if (typeof c !== 'number' || !Number.isInteger(c) || c < 0 || c >= PLAYER_COLORS.length) return false;
+    for (const p of this.players.values()) if (p.pid !== pid && p.color === c) return false;
+    return true;
+  }
+
+  private freeColor(wanted: unknown, pid: string): number {
+    if (this.isColorFree(wanted, pid)) return wanted;
+    for (let c = 0; c < PLAYER_COLORS.length; c++) if (this.isColorFree(c, pid)) return c;
+    return 0;
+  }
+
+  /** Recalcule l'hôte, met à jour l'écran et prévient tous les téléphones. */
+  private refresh(): void {
+    let hostPid = this.snap.hostPid;
+    const current = hostPid ? this.players.get(hostPid) : undefined;
+    if (!current || !current.connected) {
+      const next = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+      hostPid = next ? next.pid : current ? current.pid : null;
+    }
+    const players = [...this.players.values()]
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map(({ pid, name, color, acc, connected }) => ({ pid, name, color, acc, connected }));
+    this.set({ players, hostPid });
+    const msg: HostMsg = { t: 'state', phase: this.snap.phase, players, hostPid };
+    for (const p of this.players.values()) if (p.ctrl) this.send(p.ctrl, msg);
+  }
+
+  private send(conn: DataConnection, msg: HostMsg): void {
+    try { if (conn.open) conn.send(msg); } catch (e) { console.warn('[hôte] envoi impossible', e); }
+  }
+}
+
+function clamp1(v: unknown): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  return Math.max(-1, Math.min(1, n));
+}

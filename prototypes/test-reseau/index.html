@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BordelParty — Test réseau (écran)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0716; color: #f3eaff; font-family: system-ui, sans-serif; overflow: hidden; }
+    #stage { position: fixed; inset: 0; display: block; }
+    #panel { position: fixed; left: 24px; top: 24px; padding: 18px 20px; background: rgba(16, 8, 34, .9); border: 2px solid #ff2bd6; border-radius: 12px; max-width: 360px; }
+    #code { font-size: 56px; font-weight: 800; letter-spacing: .12em; margin: 4px 0 10px; }
+    #qr { display: block; background: #fff; border-radius: 8px; }
+    #url { font-size: 13px; word-break: break-all; color: #c9b8f0; margin-top: 8px; }
+    #status { font-size: 14px; color: #22e4ff; margin-top: 8px; }
+    table { margin-top: 14px; border-collapse: collapse; font-size: 15px; width: 100%; }
+    th, td { text-align: left; padding: 4px 8px 4px 0; }
+    th { color: #c9b8f0; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+    .label { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: #c9b8f0; }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <div id="panel">
+    <div class="label">Code du salon</div>
+    <div id="code">····</div>
+    <canvas id="qr" width="180" height="180"></canvas>
+    <div id="url"></div>
+    <div id="status">Connexion au service de mise en relation…</div>
+    <table>
+      <thead><tr><th>Joueur</th><th>Moy.</th><th>P95</th><th>Min</th><th>Perdus</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <script type="module" src="/src/host.ts"></script>
+</body>
+</html>

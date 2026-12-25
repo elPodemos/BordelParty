@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>BordelParty — Test réseau (manette)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0716; color: #f3eaff; font-family: system-ui, sans-serif; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; }
+    #join { padding: 24px; display: flex; flex-direction: column; gap: 12px; max-width: 420px; }
+    input, button { font-size: 20px; padding: 12px 14px; border-radius: 10px; border: 2px solid #22e4ff; background: #170d2e; color: #fff; }
+    button { background: #ff2bd6; border-color: #ff2bd6; color: #0b0716; font-weight: 700; }
+    #game { display: none; position: fixed; inset: 0; }
+    #pad { position: absolute; inset: 0; }
+    #hud { position: absolute; left: 16px; top: 12px; right: 16px; display: flex; justify-content: space-between; gap: 12px; font-size: 15px; pointer-events: none; }
+    #rtt { font-size: 28px; font-weight: 800; color: #3dff8c; }
+    #hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; color: #c9b8f0; font-size: 15px; pointer-events: none; }
+    #err { color: #ff6b8a; }
+  </style>
+</head>
+<body>
+  <div id="join">
+    <h1 style="margin:0;font-size:26px">Test réseau</h1>
+    <label for="name">Ton pseudo</label>
+    <input id="name" maxlength="14" autocomplete="off">
+    <label for="codeIn">Code du salon</label>
+    <input id="codeIn" maxlength="4" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em">
+    <button id="go" type="button">Rejoindre</button>
+    <div id="err" role="alert"></div>
+  </div>
+  <div id="game">
+    <canvas id="pad"></canvas>
+    <div id="hud">
+      <div><div>Aller-retour</div><div id="rtt">— ms</div></div>
+      <div style="text-align:right"><div id="detail"></div><div id="conn"></div></div>
+    </div>
+    <div id="hint">Glisse le doigt : le point bouge sur la télé. Compare avec ton doigt.</div>
+  </div>
+  <script type="module" src="/src/manette.ts"></script>
+</body>
+</html>
