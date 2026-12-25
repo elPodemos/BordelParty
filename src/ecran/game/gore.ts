@@ -1,0 +1,126 @@
+// Le sang et les morceaux. Les flaques restent sur l'estrade jusqu'à la fin de la manche.
+import Phaser from 'phaser';
+import { DEPTH, TL, WORLD_H, WORLD_W, onStage } from './geometry';
+
+const BLOOD = 0xd8001f;
+const BLOOD_DARK = 0x7a0016;
+const MAX_PIECES = 90;
+
+interface Piece {
+  img: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Ellipse;
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  vr: number;
+  falling: boolean;
+  trail: number;
+}
+
+export class Gore {
+  private decals: Phaser.GameObjects.RenderTexture;
+  private brush: Phaser.GameObjects.Graphics;
+  private spray: Phaser.GameObjects.Particles.ParticleEmitter;
+  private pieces: Piece[] = [];
+
+  constructor(private scene: Phaser.Scene) {
+    if (!scene.textures.exists('blood-drop')) {
+      const g = scene.make.graphics({}, false);
+      g.fillStyle(0xffffff).fillCircle(5, 5, 5);
+      g.generateTexture('blood-drop', 10, 10);
+      g.destroy();
+    }
+    this.decals = scene.add.renderTexture(0, 0, WORLD_W, WORLD_H).setOrigin(0).setDepth(DEPTH.decals);
+    this.brush = scene.make.graphics({}, false);
+    this.spray = scene.add.particles(0, 0, 'blood-drop', {
+      speed: { min: 120, max: 520 },
+      angle: { min: 200, max: 340 },
+      gravityY: 1100,
+      lifespan: { min: 380, max: 820 },
+      scale: { start: 0.9, end: 0.25 },
+      tint: [BLOOD, BLOOD_DARK, 0xff2a3c],
+      emitting: false,
+    }).setDepth(DEPTH.overlay - 1);
+  }
+
+  reset(): void {
+    this.decals.clear();
+    for (const p of this.pieces) { p.img.destroy(); p.shadow.destroy(); }
+    this.pieces = [];
+  }
+
+  /** Gerbe de sang qui retombe en gouttelettes. */
+  burst(x: number, y: number, count: number): void {
+    this.spray.explode(count, x, y);
+  }
+
+  /** Flaque sur l'estrade (ignorée au-dessus du vide). */
+  splat(x: number, y: number, size: number, seed = Math.random()): void {
+    const g = this.brush;
+    g.clear();
+    let s = seed * 9973;
+    const rnd = () => { s = (s * 16807) % 2147483647; return (s % 10000) / 10000; };
+    const blob = (cx: number, cy: number, rx: number, ry: number, col: number) => {
+      if (onStage(cx, cy)) g.fillStyle(col, 0.92).fillEllipse(cx, cy, rx * 2, ry * 2);
+    };
+    blob(x, y, size, size * 0.42, BLOOD);
+    for (let i = 0; i < 10; i++) {
+      const a = rnd() * Math.PI * 2, d = size * (0.6 + rnd() * 1.1);
+      blob(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.42, size * (0.1 + rnd() * 0.22), size * (0.05 + rnd() * 0.1), BLOOD);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = rnd() * Math.PI * 2, d = size * rnd() * 0.5;
+      blob(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.42, size * (0.25 + rnd() * 0.3), size * (0.1 + rnd() * 0.12), BLOOD_DARK);
+    }
+    this.decals.draw(g, 0, 0);
+  }
+
+  /** Lance un morceau de corps. vz : vitesse verticale (vers le haut). */
+  piece(texture: string, x: number, y: number, z: number, vx: number, vy: number, vz: number, scale = 0.62): void {
+    if (!this.scene.textures.exists(texture)) return;
+    if (this.pieces.length >= MAX_PIECES) {
+      const old = this.pieces.shift()!;
+      old.img.destroy(); old.shadow.destroy();
+    }
+    const shadow = this.scene.add.ellipse(x, y, 34, 9, 0x000000, 0.3).setDepth(DEPTH.decals + 0.5);
+    const img = this.scene.add.image(x, y - z, texture).setScale(scale * 0.5).setRotation(Math.random() * 6.28);
+    this.pieces.push({ img, shadow, x, y, z, vx, vy, vz, vr: (Math.random() - 0.5) * 22, falling: false, trail: 0 });
+  }
+
+  update(dt: number): void {
+    for (const p of this.pieces) {
+      if (p.falling) {
+        p.vz -= 1800 * dt;
+        p.z += p.vz * dt;
+        p.x += p.vx * dt;
+        p.img.setPosition(p.x, p.y - p.z).setRotation(p.img.rotation + p.vr * dt);
+        p.img.setAlpha(Math.max(0, p.img.alpha - dt * 0.9));
+        continue;
+      }
+      const airborne = p.z > 0 || p.vz > 0;
+      if (airborne) {
+        p.vz -= 1800 * dt;
+        p.z = Math.max(0, p.z + p.vz * dt);
+        p.img.setRotation(p.img.rotation + p.vr * dt);
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.z === 0) {
+        if (!onStage(p.x, p.y)) {
+          p.falling = true;
+          p.shadow.setVisible(false);
+          p.img.setDepth(p.y < TL.y + 4 ? DEPTH.behind : DEPTH.actors + p.y);
+          continue;
+        }
+        if (p.vz < -260) { p.vz = -p.vz * 0.32; p.vr *= 0.6; this.splat(p.x, p.y, 9); }
+        else p.vz = 0;
+        const fr = Math.pow(0.02, dt);
+        p.vx *= fr; p.vy *= fr; p.vr *= fr;
+        // traînée de sang tant que ça glisse
+        p.trail += Math.hypot(p.vx, p.vy) * dt;
+        if (p.trail > 16) { p.trail = 0; this.splat(p.x, p.y, 4); }
+      }
+      p.shadow.setPosition(p.x, p.y).setScale(1 - Math.min(p.z, 200) / 300);
+      p.img.setPosition(p.x, p.y - p.z - 8).setDepth(DEPTH.actors + p.y - 1);
+    }
+  }
+}

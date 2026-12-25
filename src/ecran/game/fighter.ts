@@ -1,0 +1,58 @@
+import type Phaser from 'phaser';
+import type { AccessoryId, DeathCause } from '../../shared/protocol';
+
+export type FighterState = 'alive' | 'falling' | 'dead' | 'ghost';
+
+export interface Fighter {
+  pid: string;
+  name: string;
+  color: number;
+  acc: AccessoryId;
+  state: FighterState;
+
+  x: number; y: number; z: number; vz: number;
+  kvx: number; kvy: number;  // élan (ruée, coups reçus, lancers)
+  facing: 1 | -1;
+  prevB: number;
+
+  dmg: number;               // pourcentage : plus il est haut, plus on vole loin
+  stun: number;
+  dashCd: number; punchCd: number; punchT: number; walkT: number;
+  dashHit: Set<string>;
+  lastHit: { pid: string; t: number } | null;
+
+  holding: Fighter | null;
+  heldBy: Fighter | null;
+  grabT: number;
+  escape: number;
+
+  fallT: number;
+  fallCause: DeathCause;
+  fallHole: boolean;         // tombe dans une trappe (plutôt que dans le vide)
+
+  deadT: number;
+  diedAt: number;
+  cause: DeathCause | null;
+  kills: number;
+  ghostCd: number;
+  flash: number;
+
+  root: Phaser.GameObjects.Container;
+  shadow: Phaser.GameObjects.Ellipse;
+  sprite: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+  veil: Phaser.GameObjects.Graphics; // bandeau triangulaire et flammes du fantôme
+}
+
+export interface KillInfo { cause: DeathCause; killer?: string | null; dirX?: number; dirY?: number }
+
+export interface Arena {
+  readonly fighters: Iterable<Fighter>;
+  readonly clock: number;
+  readonly sudden: boolean;
+  kill(f: Fighter, info: KillInfo): void;
+  startFall(f: Fighter, cause: DeathCause, hole: boolean): void;
+  shake(intensity: number, ms?: number): void;
+  popText(x: number, y: number, text: string, color?: string): void;
+  announce(text: string): void;
+}

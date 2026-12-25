@@ -22,7 +22,7 @@ export function isAccessory(v: unknown): v is AccessoryId {
   return ACCESSORIES.some((a) => a.id === v);
 }
 
-export type Phase = 'lobby' | 'playing' | 'paused';
+export type Phase = 'lobby' | 'playing' | 'paused' | 'ended';
 
 export interface PlayerPublic {
   pid: string;
@@ -30,7 +30,17 @@ export interface PlayerPublic {
   color: number; // index dans PLAYER_COLORS
   acc: AccessoryId;
   connected: boolean;
+  ghost: boolean; // mort pendant la manche en cours : il joue en fantôme
 }
+
+export interface RoundResult {
+  winner: string | null; // pid du dernier survivant (null : tout le monde est mort)
+  solo: boolean;
+  duration: number; // secondes
+  ranking: { pid: string; kills: number; cause: DeathCause | null }[]; // du gagnant au premier mort
+}
+
+export type DeathCause = 'chute' | 'scie' | 'presse' | 'trappe';
 
 export interface Profile {
   name: string;
@@ -49,7 +59,7 @@ export type ClientMsg =
 
 /** Écran → téléphone, canal fiable. */
 export type HostMsg =
-  | { t: 'state'; phase: Phase; players: PlayerPublic[]; hostPid: string | null }
+  | { t: 'state'; phase: Phase; players: PlayerPublic[]; hostPid: string | null; result: RoundResult | null }
   | { t: 'refused'; reason: 'full' | 'locked' }
   | { t: 'pong'; s: number };
 
@@ -68,3 +78,11 @@ export function cleanName(v: unknown): string {
   const s = typeof v === 'string' ? v : '';
   return s.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Anonyme';
 }
+
+/** Comment on est mort, pour les écrans de résultats. */
+export const CAUSE_LABELS: Record<DeathCause, string> = {
+  chute: 'Chute dans la fosse',
+  scie: 'Découpe à la scie',
+  presse: 'Écrasement sous la presse',
+  trappe: 'Chute dans la trappe',
+};

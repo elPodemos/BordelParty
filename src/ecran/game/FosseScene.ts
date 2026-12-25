@@ -1,65 +1,109 @@
-// Première version jouable de « La Fosse » : l'estrade, les déplacements, le saut, la ruée et le coup.
-// Pas encore de dégâts, de pièges ni de morts : ça arrive au jour 3.
+// « La Fosse » : une manche de 3 minutes puis mort subite. Le dernier debout gagne.
+// L'écran fait autorité : il lit les manettes, simule tout et prévient le réseau des morts et de la fin.
 import Phaser from 'phaser';
 import type { HostNet, HostPlayer } from '../../shared/net/host';
-import { BTN, PLAYER_COLORS } from '../../shared/protocol';
-import { CHAR_VIEWBOX, type Pose, characterDataUrl } from '../../shared/art/character';
+import { BTN, PLAYER_COLORS, type DeathCause, type RoundResult } from '../../shared/protocol';
+import { CHAR_VIEWBOX, type Part, type Pose, characterDataUrl, partDataUrl } from '../../shared/art/character';
+import { BL, BR, DEPTH, STAGE_THICKNESS, TL, TR, WORLD_H, WORLD_W, edges, floorDist, onStage, pt } from './geometry';
+import type { Arena, Fighter, KillInfo } from './fighter';
+import { Gore } from './gore';
+import { Hazards } from './hazards';
+import { Hud } from './hud';
+import { NOBODY, SUDDEN, deathLine, winLine } from './lines';
 
-export const WORLD_W = 1280;
-export const WORLD_H = 720;
+export { WORLD_W, WORLD_H };
 
-// Estrade vue légèrement de dessus : un trapèze.
-const TL = { x: 250, y: 250 }, TR = { x: 1030, y: 250 }, BR = { x: 1150, y: 620 }, BL = { x: 130, y: 620 };
-const FLOOR_MIN_Y = TL.y + 18, FLOOR_MAX_Y = BL.y - 8;
 const SPRITE_SCALE = 0.62;
-const SPEED = 300;           // px/s
+const SPEED = 300;
 const DASH_SPEED = 950;
-const DASH_COOLDOWN = 0.7;   // s
+const DASH_CD = 0.7;
 const JUMP_SPEED = 560;
 const GRAVITY = 1700;
+const PUNCH_CD = 0.35;
+const ROUND_TIME = 180;
+const INTRO = 2.1;          // « 3, 2, 1 » puis « BASTON ! »
+const FALL_TIME = 0.9;
+const GHOST_DELAY = 1.0;
+const GHOST_CD = 1.4;
+const HOLD_Z = 78;
 const POSES: Pose[] = ['idle', 'punch', 'dash', 'jump'];
+const PARTS: Part[] = ['head', 'torso', 'arm', 'legs'];
+const FD = "'Reggae One', sans-serif";
+const FB = "'Zen Maru Gothic', sans-serif";
 
-interface Fighter {
-  pid: string;
-  key: string; // texture de base (couleur + accessoire)
-  x: number; y: number; z: number; vz: number;
-  dvx: number; dvy: number; // élan de la ruée
-  facing: 1 | -1;
-  prevB: number;
-  dashCd: number; punchT: number; walkT: number;
-  root: Phaser.GameObjects.Container;
-  shadow: Phaser.GameObjects.Ellipse;
-  sprite: Phaser.GameObjects.Image;
-  label: Phaser.GameObjects.Text;
-}
+const poseKey = (p: { color: number; acc: string }, pose: Pose) => `c${p.color}-${p.acc}-${pose}`;
+const partKey = (p: { color: number; acc: string }, part: Part) => `p${p.color}-${p.acc}-${part}`;
 
-function edges(y: number): [number, number] {
-  const v = (y - TL.y) / (BL.y - TL.y);
-  return [TL.x + (BL.x - TL.x) * v, TR.x + (BR.x - TR.x) * v];
-}
+export class FosseScene extends Phaser.Scene implements Arena {
+  private round = -1;
+  private order: Fighter[] = [];
+  private byPid = new Map<string, Fighter>();
+  private deaths: Fighter[] = [];
+  private gore!: Gore;
+  private hazards!: Hazards;
+  private hud!: Hud;
+  private ready = false;
+  private introT = 0;
+  private matchT = 0;
+  private hitStop = 0;
+  private endT = -1;        // ralenti de fin ; -1 tant que la manche continue
+  private sent = false;
+  private onTexture?: (key: string) => void;
 
-export class FosseScene extends Phaser.Scene {
-  private fighters = new Map<string, Fighter>();
-  private pending = new Set<string>();
+  clock = 0;
+  sudden = false;
 
   constructor(private net: HostNet) { super('fosse'); }
 
+  get fighters(): Iterable<Fighter> { return this.order; }
+
+  /* ------------------------------------------------------------ mise en place */
+
   create(): void {
+    this.round = this.net.roundId;
+    this.order = [];
+    this.byPid.clear();
+    this.deaths = [];
+    this.ready = false;
+    this.introT = 0;
+    this.matchT = 0;
+    this.hitStop = 0;
+    this.endT = -1;
+    this.sent = false;
+    this.clock = 0;
+    this.sudden = false;
+
     this.drawStage();
-    this.add.text(WORLD_W / 2, 26, 'La Fosse · prototype', { fontFamily: "'Reggae One', sans-serif", fontSize: '22px', color: '#ffd9b0' })
-      .setOrigin(0.5, 0).setStroke('#141a3a', 6).setDepth(10_000);
+    this.gore = new Gore(this);
+    this.hazards = new Hazards(this);
+    this.hud = new Hud(this);
+    this.hud.setTimer(ROUND_TIME, false);
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      if (this.onTexture) this.textures.off(Phaser.Textures.Events.ADD, this.onTexture);
+      this.onTexture = undefined;
+    });
+
+    let players = [...this.net.players.values()].filter((p) => p.connected);
+    if (!players.length) players = [...this.net.players.values()];
+    this.loadTextures(players);
   }
 
   private drawStage(): void {
-    const g = this.add.graphics();
-    // face avant (épaisseur de l'estrade)
-    g.fillStyle(0x6b3a1c).fillPoints([BL, BR, { x: BR.x, y: BR.y + 56 }, { x: BL.x, y: BL.y + 56 }], true);
+    const g = this.add.graphics().setDepth(DEPTH.stage);
+    const T = STAGE_THICKNESS;
+    // face avant et pieds de l'estrade
+    g.fillStyle(0x6b3a1c).fillPoints([BL, BR, { x: BR.x, y: BR.y + T }, { x: BL.x, y: BL.y + T }], true);
     g.fillStyle(0x4a2610);
     for (let i = 0; i <= 6; i++) {
       const x = BL.x + ((BR.x - BL.x) * i) / 6;
-      g.fillRect(x - 10, BL.y + 56, 20, 60);
+      g.fillRect(x - 10, BL.y + T, 20, 60);
     }
-    // plateau
+    // côtés (on voit un peu de l'épaisseur)
+    g.fillStyle(0x55301a)
+      .fillPoints([TL, BL, { x: BL.x, y: BL.y + T }, { x: TL.x, y: TL.y + 10 }], true)
+      .fillPoints([TR, BR, { x: BR.x, y: BR.y + T }, { x: TR.x, y: TR.y + 10 }], true);
+    // plateau et lattes
     g.fillStyle(0xc98b4f).fillPoints([TL, TR, BR, BL], true);
     g.lineStyle(2, 0x8a5528, 0.9);
     for (let j = 1; j < 9; j++) {
@@ -67,107 +111,587 @@ export class FosseScene extends Phaser.Scene {
       const [l, r] = edges(y);
       g.lineBetween(l, y, r, y);
     }
-    g.lineStyle(4, 0x3a1e0c).strokePoints([TL, TR, BR, BL], true);
-    g.setDepth(0);
+    // bord rouge du danger
+    g.lineStyle(6, 0xc8102e, 0.85).strokePoints([TL, TR, BR, BL], true);
+    g.lineStyle(2, 0x3a1e0c).strokePoints([TL, TR, BR, BL], true);
   }
 
-  private textureKey(p: HostPlayer, pose: Pose): string { return `c${p.color}-${p.acc}-${pose}`; }
-
-  /** Crée les textures d'un joueur (4 poses) à partir du SVG du personnage, puis son combattant. */
-  private ensureFighter(p: HostPlayer): void {
-    const existing = this.fighters.get(p.pid);
-    const base = `c${p.color}-${p.acc}`;
-    if (existing && existing.key === base) return;
-    if (this.pending.has(p.pid)) return;
-    const missing = POSES.filter((pose) => !this.textures.exists(this.textureKey(p, pose)));
-    if (missing.length) {
-      this.pending.add(p.pid);
-      let left = missing.length;
-      const onAdd = (key: string) => {
-        if (!missing.some((pose) => this.textureKey(p, pose) === key)) return;
-        if (--left === 0) {
-          this.textures.off(Phaser.Textures.Events.ADD, onAdd);
-          this.pending.delete(p.pid);
-          this.spawn(p, existing);
-        }
-      };
-      this.textures.on(Phaser.Textures.Events.ADD, onAdd);
-      for (const pose of missing) this.textures.addBase64(this.textureKey(p, pose), characterDataUrl({ color: p.color, acc: p.acc, pose, width: 200 }));
-      return;
+  /** Les textures des joueurs sont générées en SVG ; Phaser les décode en arrière-plan. */
+  private loadTextures(players: HostPlayer[]): void {
+    const need = new Map<string, string>();
+    for (const p of players) {
+      for (const pose of POSES) {
+        const k = poseKey(p, pose);
+        if (!this.textures.exists(k)) need.set(k, characterDataUrl({ color: p.color, acc: p.acc, pose, width: 200 }));
+      }
+      for (const part of PARTS) {
+        const k = partKey(p, part);
+        if (!this.textures.exists(k)) need.set(k, partDataUrl(part, p.color, p.acc));
+      }
     }
-    this.spawn(p, existing);
+    const done = () => { this.spawnAll(players); this.ready = true; };
+    if (!need.size) { done(); return; }
+    let left = need.size;
+    this.onTexture = (key: string) => {
+      if (!need.has(key)) return;
+      if (--left === 0) {
+        this.textures.off(Phaser.Textures.Events.ADD, this.onTexture!);
+        this.onTexture = undefined;
+        done();
+      }
+    };
+    this.textures.on(Phaser.Textures.Events.ADD, this.onTexture);
+    for (const [k, url] of need) this.textures.addBase64(k, url);
   }
 
-  private spawn(p: HostPlayer, previous?: Fighter): void {
-    previous?.root.destroy();
-    const i = [...this.net.players.keys()].indexOf(p.pid);
-    const angle = (i / 8) * Math.PI * 2;
-    const x = previous?.x ?? WORLD_W / 2 + Math.cos(angle) * 260;
-    const y = previous?.y ?? (FLOOR_MIN_Y + FLOOR_MAX_Y) / 2 + Math.sin(angle) * 120;
-    const shadow = this.add.ellipse(0, 0, 70, 18, 0x000000, 0.35);
-    const sprite = this.add.image(0, 0, this.textureKey(p, 'idle'))
-      .setOrigin(0.5, -CHAR_VIEWBOX.y / CHAR_VIEWBOX.h).setScale(SPRITE_SCALE);
-    const label = this.add.text(0, -112, p.name, { fontFamily: "'Zen Maru Gothic', sans-serif", fontSize: '20px', fontStyle: 'bold', color: PLAYER_COLORS[p.color] })
-      .setOrigin(0.5, 1).setStroke('#141a3a', 6);
-    const root = this.add.container(x, y, [shadow, sprite, label]);
-    this.fighters.set(p.pid, {
-      pid: p.pid, key: `c${p.color}-${p.acc}`, x, y, z: 0, vz: 0, dvx: 0, dvy: 0, facing: 1, prevB: 0,
-      dashCd: 0, punchT: 0, walkT: 0, root, shadow, sprite, label,
+  private spawnAll(players: HostPlayer[]): void {
+    const n = players.length;
+    players.forEach((p, i) => {
+      const a = (i / Math.max(n, 1)) * Math.PI * 2 + Math.PI / 2;
+      const r = n === 1 ? 0 : 1;
+      let v = 0.52 + Math.sin(a) * 0.32 * r;
+      // jamais sur un rail de scie (v 0.36 et 0.78)
+      for (const lane of [0.36, 0.78]) if (Math.abs(v - lane) < 0.1) v = lane + (v < lane ? -0.1 : 0.1);
+      const pos = pt(0.5 + Math.cos(a) * 0.3 * r, Phaser.Math.Clamp(v, 0.1, 0.92));
+      this.net.setGhost(p.pid, false);
+      const f = this.makeFighter(p, pos.x, pos.y);
+      f.facing = pos.x > WORLD_W / 2 ? -1 : 1;
+      this.order.push(f);
+      this.byPid.set(p.pid, f);
     });
   }
 
+  private makeFighter(p: HostPlayer, x: number, y: number): Fighter {
+    const shadow = this.add.ellipse(0, 0, 70, 18, 0x000000, 0.35);
+    const veil = this.add.graphics();
+    const sprite = this.add.image(0, 0, poseKey(p, 'idle'))
+      .setOrigin(0.5, -CHAR_VIEWBOX.y / CHAR_VIEWBOX.h).setScale(SPRITE_SCALE);
+    const label = this.add.text(0, -112, p.name, { fontFamily: FB, fontSize: '20px', fontStyle: 'bold', color: PLAYER_COLORS[p.color] })
+      .setOrigin(0.5, 1).setStroke('#141a3a', 6);
+    const root = this.add.container(x, y, [shadow, veil, sprite, label]).setDepth(DEPTH.actors + y);
+    return {
+      pid: p.pid, name: p.name, color: p.color, acc: p.acc, state: 'alive',
+      x, y, z: 0, vz: 0, kvx: 0, kvy: 0, facing: 1, prevB: 0,
+      dmg: 0, stun: 0, dashCd: 0, punchCd: 0, punchT: 0, walkT: 0, dashHit: new Set(), lastHit: null,
+      holding: null, heldBy: null, grabT: 0, escape: 0,
+      fallT: 0, fallCause: 'chute', fallHole: false,
+      deadT: 0, diedAt: 0, cause: null, kills: 0, ghostCd: 0, flash: 0,
+      root, shadow, sprite, label, veil,
+    };
+  }
+
+  /* ------------------------------------------------------------ boucle */
+
   update(_time: number, deltaMs: number): void {
-    // joueurs arrivés / partis
-    for (const p of this.net.players.values()) this.ensureFighter(p);
-    for (const [pid, f] of this.fighters) if (!this.net.players.has(pid)) { f.root.destroy(); this.fighters.delete(pid); }
+    if (this.net.roundId !== this.round) { this.scene.restart(); return; }
+    if (!this.ready || this.net.phase !== 'playing') return;
 
-    if (this.net.phase !== 'playing') return;
-    const dt = Math.min(deltaMs / 1000, 1 / 20);
+    const raw = Math.min(deltaMs / 1000, 1 / 20);
+    let dt = this.endT >= 0 ? raw * 0.35 : raw;
 
-    for (const f of this.fighters.values()) {
-      const p = this.net.players.get(f.pid)!;
-      const { x: jx, y: jy, b } = p.connected ? p.input : { x: 0, y: 0, b: 0 };
-      const pressed = b & ~f.prevB;
-      f.prevB = b;
+    if (this.hitStop > 0) {
+      this.hitStop -= raw;
+      dt = 0;
+    }
+    this.clock += dt;
 
-      // déplacement (le joystick est déjà limité à un cercle de rayon 1)
-      let vx = jx * SPEED, vy = jy * SPEED * 0.8;
-      if (Math.abs(jx) > 0.15) f.facing = jx > 0 ? 1 : -1;
+    // compte à rebours
+    const fighting = this.introT >= INTRO;
+    this.introT += raw;
+    if (this.introT < INTRO + 0.8) {
+      const t = this.introT;
+      this.hud.big(t < 0.7 ? '3' : t < 1.4 ? '2' : t < INTRO ? '1' : 'BASTON !', t < INTRO ? '#ffb347' : '#ff5a36');
+    } else this.hud.big(null);
 
-      f.dashCd = Math.max(0, f.dashCd - dt);
-      if (pressed & BTN.dash && f.dashCd === 0) {
-        const len = Math.hypot(jx, jy);
-        const dx = len > 0.2 ? jx / len : f.facing, dy = len > 0.2 ? jy / len : 0;
-        f.dvx = dx * DASH_SPEED; f.dvy = dy * DASH_SPEED * 0.8;
-        f.dashCd = DASH_COOLDOWN;
+    if (fighting && this.endT < 0) {
+      this.matchT += dt;
+      if (!this.sudden && this.matchT >= ROUND_TIME) this.startSudden();
+      this.hud.setTimer(ROUND_TIME - this.matchT, this.sudden);
+    }
+
+    if (dt > 0) {
+      for (const f of this.order) this.step(f, dt, fighting);
+      this.separate();
+      if (fighting) this.hazards.update(dt, this);
+      this.gore.update(dt);
+    }
+    for (const f of this.order) this.render(f);
+    this.hud.update(raw, this.order);
+
+    if (fighting) this.checkEnd(raw);
+  }
+
+  private startSudden(): void {
+    this.sudden = true;
+    this.hazards.startSudden();
+    this.hud.announce('MORT SUBITE');
+    this.hud.comment(SUDDEN);
+    this.shake(0.008, 400);
+  }
+
+  private checkEnd(raw: number): void {
+    if (this.endT < 0) {
+      if (this.order.some((f) => f.state === 'falling')) return;
+      const alive = this.order.filter((f) => f.state === 'alive');
+      const solo = this.order.length < 2;
+      if (alive.length > (solo ? 0 : 1)) return;
+      this.endT = 1.4;
+      const w = alive[0];
+      if (w) {
+        this.hud.comment(winLine(w.name));
+        this.hud.announce(`${w.name} survit à La Fosse !`);
+      } else {
+        this.hud.comment(NOBODY);
+        this.hud.announce('Personne ne survit');
       }
-      if (pressed & BTN.jump && f.z === 0) f.vz = JUMP_SPEED;
-      if (pressed & BTN.punch) f.punchT = 0.22;
-
-      vx += f.dvx; vy += f.dvy;
-      const decay = Math.pow(0.0008, dt);
-      f.dvx *= decay; f.dvy *= decay;
-
-      f.x += vx * dt; f.y += vy * dt;
-      f.y = Phaser.Math.Clamp(f.y, FLOOR_MIN_Y, FLOOR_MAX_Y);
-      const [l, r] = edges(f.y);
-      f.x = Phaser.Math.Clamp(f.x, l + 30, r - 30); // jour 3 : on pourra tomber dans le vide
-
-      if (f.z > 0 || f.vz > 0) { f.vz -= GRAVITY * dt; f.z = Math.max(0, f.z + f.vz * dt); if (f.z === 0) f.vz = 0; }
-      f.punchT = Math.max(0, f.punchT - dt);
-
-      // rendu
-      const moving = Math.hypot(vx, vy) > 40;
-      f.walkT += moving ? dt * 14 : 0;
-      const pose: Pose = f.punchT > 0 ? 'punch' : f.z > 0 ? 'jump' : Math.hypot(f.dvx, f.dvy) > 250 ? 'dash' : 'idle';
-      const tex = this.textureKey(p, pose);
-      if (f.sprite.texture.key !== tex && this.textures.exists(tex)) f.sprite.setTexture(tex);
-      const bob = moving && f.z === 0 ? Math.abs(Math.sin(f.walkT)) * 6 : 0;
-      f.sprite.setY(-f.z - bob).setFlipX(f.facing < 0);
-      f.label.setY(-112 - f.z - bob);
-      const s = 1 - Math.min(f.z, 200) / 400;
-      f.shadow.setScale(s);
-      f.root.setPosition(f.x, f.y).setDepth(f.y).setAlpha(p.connected ? 1 : 0.4);
+      return;
+    }
+    this.endT -= raw;
+    if (this.endT <= 0 && !this.sent) {
+      this.sent = true;
+      const winner = this.order.find((f) => f.state === 'alive') ?? null;
+      const ranked = [...(winner ? [winner] : []), ...[...this.deaths].reverse()];
+      const result: RoundResult = {
+        winner: winner?.pid ?? null,
+        solo: this.order.length < 2,
+        duration: Math.round(this.matchT),
+        ranking: ranked.map((f) => ({ pid: f.pid, kills: f.kills, cause: f.cause })),
+      };
+      this.net.endRound(result);
     }
   }
+
+  /* ------------------------------------------------------------ un combattant, une image */
+
+  private step(f: Fighter, dt: number, fighting: boolean): void {
+    const p = this.net.players.get(f.pid);
+    const inp = p && p.connected && fighting ? p.input : { x: 0, y: 0, b: 0 };
+    const pressed = inp.b & ~f.prevB;
+    f.prevB = inp.b;
+
+    f.dashCd = Math.max(0, f.dashCd - dt);
+    f.punchCd = Math.max(0, f.punchCd - dt);
+    f.punchT = Math.max(0, f.punchT - dt);
+    f.stun = Math.max(0, f.stun - dt);
+    f.flash = Math.max(0, f.flash - dt);
+    f.ghostCd = Math.max(0, f.ghostCd - dt);
+
+    switch (f.state) {
+      case 'alive': this.stepAlive(f, dt, inp, pressed); break;
+      case 'falling': this.stepFalling(f, dt); break;
+      case 'dead':
+        f.deadT += dt;
+        if (f.deadT >= GHOST_DELAY) this.becomeGhost(f);
+        break;
+      case 'ghost': this.stepGhost(f, dt, inp, pressed); break;
+    }
+  }
+
+  private stepAlive(f: Fighter, dt: number, inp: { x: number; y: number }, pressed: number): void {
+    // tenu à bout de bras : on se débat en martelant les boutons
+    if (f.heldBy) {
+      const h = f.heldBy;
+      f.x = h.x + h.facing * 4;
+      f.y = h.y + 1;
+      f.z = h.z + HOLD_Z;
+      f.facing = h.facing;
+      if (pressed) { f.escape += 0.25; f.flash = 0.04; }
+      if (f.escape >= 1) this.release(h, true);
+      return;
+    }
+
+    const control = f.stun <= 0;
+    let vx = 0, vy = 0;
+    if (control) {
+      const k = f.holding ? 0.7 : 1;
+      vx = inp.x * SPEED * k;
+      vy = inp.y * SPEED * 0.8 * k;
+      if (Math.abs(inp.x) > 0.15) f.facing = inp.x > 0 ? 1 : -1;
+
+      if (pressed & BTN.dash && f.dashCd === 0 && !f.holding) {
+        const len = Math.hypot(inp.x, inp.y);
+        const dx = len > 0.2 ? inp.x / len : f.facing, dy = len > 0.2 ? inp.y / len : 0;
+        f.kvx = dx * DASH_SPEED; f.kvy = dy * DASH_SPEED * 0.8;
+        f.dashCd = DASH_CD;
+        f.dashHit.clear();
+      }
+      if (pressed & BTN.jump && f.z === 0) f.vz = JUMP_SPEED;
+      if (pressed & BTN.punch) {
+        if (f.holding) this.throwHeld(f, inp);
+        else if (f.punchCd === 0) this.punch(f);
+      }
+      if (pressed & BTN.interact) {
+        if (f.holding) this.throwHeld(f, inp);
+        else if (this.hazards.nearLever(f)) this.pullLever(f);
+        else this.tryGrab(f);
+      }
+    }
+    if (f.holding) {
+      f.grabT += dt;
+      if (f.grabT > 2.2) this.throwHeld(f, inp);
+    }
+
+    // la ruée bouscule ceux qu'on traverse
+    if (Math.hypot(f.kvx, f.kvy) > 500 && f.stun <= 0) {
+      for (const o of this.order) {
+        if (o === f || o.state !== 'alive' || o.heldBy || f.dashHit.has(o.pid)) continue;
+        if (floorDist(f.x, f.y, o.x, o.y) < 52 && Math.abs(o.z - f.z) < 40) {
+          f.dashHit.add(o.pid);
+          const len = Math.hypot(f.kvx, f.kvy) || 1;
+          this.hit(o, f, f.kvx / len, f.kvy / len, 4, 420);
+          this.popText(o.x, o.y - 120, 'ドン', '#ffd166');
+        }
+      }
+    }
+
+    f.x += (vx + f.kvx) * dt;
+    f.y += (vy + f.kvy) * dt;
+    const decay = Math.pow(f.stun > 0 || f.z > 0 ? 0.03 : 0.0008, dt);
+    f.kvx *= decay; f.kvy *= decay;
+
+    if (f.z > 0 || f.vz > 0) {
+      f.vz -= GRAVITY * dt;
+      f.z = Math.max(0, f.z + f.vz * dt);
+      if (f.z === 0) f.vz = 0;
+    }
+    if (f.z === 0 && !onStage(f.x, f.y)) this.startFall(f, 'chute', false);
+  }
+
+  private stepFalling(f: Fighter, dt: number): void {
+    f.fallT += dt;
+    if (f.fallHole) {
+      f.kvx *= Math.pow(0.001, dt); f.kvy *= Math.pow(0.001, dt);
+    }
+    f.x += f.kvx * dt * 0.6;
+    f.y += f.fallHole ? 0 : f.kvy * dt * 0.3;
+    f.vz -= GRAVITY * dt;
+    f.z += f.vz * dt;
+    if (f.fallT >= FALL_TIME) this.kill(f, { cause: f.fallCause });
+  }
+
+  private stepGhost(f: Fighter, dt: number, inp: { x: number; y: number }, pressed: number): void {
+    f.x = Phaser.Math.Clamp(f.x + inp.x * 270 * dt, 50, WORLD_W - 50);
+    f.y = Phaser.Math.Clamp(f.y + inp.y * 230 * dt, 250, WORLD_H - 90);
+    if (Math.abs(inp.x) > 0.15) f.facing = inp.x > 0 ? 1 : -1;
+    f.z = 24 + Math.sin(this.clock * 3 + f.color) * 8;
+    if (pressed & BTN.interact && this.hazards.nearLever(f)) { this.pullLever(f); return; }
+    if (pressed & (BTN.punch | BTN.interact | BTN.dash) && f.ghostCd === 0) this.ghostPush(f);
+  }
+
+  private render(f: Fighter): void {
+    const visible = f.state !== 'dead';
+    f.root.setVisible(visible);
+    if (!visible) return;
+
+    const ghost = f.state === 'ghost';
+    const dashing = Math.hypot(f.kvx, f.kvy) > 250;
+    const pose: Pose = f.punchT > 0 ? 'punch'
+      : f.holding || f.state === 'falling' || f.z > 0 && !ghost ? 'jump'
+      : f.heldBy || (dashing && !ghost) || f.stun > 0 ? 'dash' : 'idle';
+    const tex = poseKey(f, pose);
+    if (f.sprite.texture.key !== tex && this.textures.exists(tex)) f.sprite.setTexture(tex);
+
+    const moving = f.state === 'alive' && !f.heldBy && this.isMoving(f);
+    f.walkT += moving ? 1 / 60 * 14 : 0;
+    const bob = moving && f.z === 0 ? Math.abs(Math.sin(f.walkT)) * 6 : 0;
+    const lift = f.z + bob;
+
+    f.sprite.setY(-lift).setFlipX(f.facing < 0);
+    f.label.setY(-112 - Math.max(lift, 0));
+    f.shadow.setVisible(f.state === 'alive' || ghost).setScale(1 - Math.min(Math.max(f.z, 0), 200) / 400).setAlpha(ghost ? 0.4 : 1);
+
+    if (f.flash > 0) f.sprite.setTintFill(0xffffff);
+    else if (ghost) f.sprite.setTint(0xbfd0ff);
+    else f.sprite.clearTint();
+
+    if (f.state === 'falling') {
+      const k = Math.min(1, f.fallT / FALL_TIME);
+      f.sprite.setScale(SPRITE_SCALE * (f.fallHole ? 1 - k * 0.7 : 1 - k * 0.25)).setAngle(f.facing * k * 140);
+      f.root.setAlpha(1 - k * 0.85);
+      f.label.setVisible(false);
+    } else {
+      f.sprite.setScale(SPRITE_SCALE).setAngle(f.heldBy ? f.facing * 70 + Math.sin(this.clock * 30) * 6 : 0);
+      f.root.setAlpha(ghost ? 0.55 : 1);
+      f.label.setVisible(true);
+    }
+
+    f.veil.clear();
+    if (ghost) {
+      // tenkan (bandeau triangulaire blanc des fantômes) et deux feux follets
+      const hx = 4 * SPRITE_SCALE * (f.facing < 0 ? -1 : 1), hy = -120 * SPRITE_SCALE - lift;
+      const top = hy - 31 * SPRITE_SCALE + 2;
+      f.veil.fillStyle(0xffffff, 0.95).fillTriangle(hx - 9, top + 2, hx + 9, top + 2, hx, top - 10);
+      f.veil.lineStyle(1.5, 0x9aa3c0).strokeTriangle(hx - 9, top + 2, hx + 9, top + 2, hx, top - 10);
+      for (let i = 0; i < 2; i++) {
+        const a = this.clock * 2.4 + i * Math.PI;
+        const fx = Math.cos(a) * 44, fy = hy + 20 + Math.sin(a) * 14;
+        f.veil.fillStyle(0x7fd4ff, 0.35).fillCircle(fx, fy, 11);
+        f.veil.fillStyle(0xd9f4ff, 0.85).fillCircle(fx, fy + 2, 5);
+      }
+    }
+
+    let depth = DEPTH.actors + f.y;
+    if (f.heldBy) depth = DEPTH.actors + f.heldBy.y + 0.5;
+    if (f.state === 'falling') depth = f.fallHole ? DEPTH.traps + 0.6 : f.y < TL.y + 6 ? DEPTH.behind : DEPTH.actors + f.y;
+    if (ghost) depth = DEPTH.overlay - 10 + f.y * 0.001;
+    f.root.setPosition(f.x, f.y).setDepth(depth);
+  }
+
+  private isMoving(f: Fighter): boolean {
+    const p = this.net.players.get(f.pid);
+    return !!p && Math.hypot(p.input.x, p.input.y) > 0.15 && f.stun <= 0;
+  }
+
+  /** Repousse les combattants qui se chevauchent. */
+  private separate(): void {
+    const list = this.order.filter((f) => f.state === 'alive' && !f.heldBy && f.z < 40);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        if (a.holding === b || b.holding === a) continue;
+        const dx = b.x - a.x, dy = (b.y - a.y) / 0.62;
+        const d = Math.hypot(dx, dy);
+        if (d >= 46 || d === 0) continue;
+        const push = (46 - d) / 2, nx = dx / d, ny = dy / d;
+        a.x -= nx * push; a.y -= ny * push * 0.62;
+        b.x += nx * push; b.y += ny * push * 0.62;
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------ actions */
+
+  private punch(f: Fighter): void {
+    f.punchCd = PUNCH_CD;
+    f.punchT = 0.22;
+    const hx = f.x + f.facing * 48, hy = f.y;
+    let any = false;
+    for (const o of this.order) {
+      if (o === f || o.state !== 'alive' || o.heldBy) continue;
+      if (floorDist(hx, hy, o.x, o.y) < 55 && Math.abs(o.z - f.z) < 50) {
+        const dy = Phaser.Math.Clamp((o.y - f.y) / 60, -0.6, 0.6);
+        this.hit(o, f, f.facing, dy, 9, 520);
+        this.gore.burst(o.x, o.y - 70 - o.z, 7);
+        if (Math.random() < 0.5) this.gore.splat(o.x - f.facing * 10, o.y, 8);
+        any = true;
+      }
+    }
+    if (any) {
+      this.hitStop = 0.06;
+      this.shake(0.004, 90);
+      this.popText(hx, f.y - 110, 'バキッ', '#ffd166');
+    }
+  }
+
+  /** Coup reçu : plus on a de dégâts, plus on vole loin. */
+  private hit(o: Fighter, by: Fighter, dx: number, dy: number, dmg: number, base: number): void {
+    if (o.holding) this.release(o, false);
+    o.dmg += dmg;
+    const len = Math.hypot(dx, dy) || 1;
+    const kb = base * (1 + o.dmg / 70);
+    o.kvx = (dx / len) * kb;
+    o.kvy = (dy / len) * kb * 0.8;
+    o.vz = Math.max(o.vz, 160 + o.dmg * 1.2);
+    o.stun = 0.25 + o.dmg / 400;
+    o.flash = 0.08;
+    o.lastHit = { pid: by.pid, t: this.clock };
+    if (Math.abs(dx) > 0.2) o.facing = dx > 0 ? -1 : 1;
+  }
+
+  private tryGrab(f: Fighter): void {
+    let best: Fighter | null = null, bestD = 64;
+    for (const o of this.order) {
+      if (o === f || o.state !== 'alive' || o.heldBy || o.holding || Math.abs(o.z - f.z) > 30) continue;
+      const d = floorDist(f.x + f.facing * 20, f.y, o.x, o.y);
+      if (d < bestD) { best = o; bestD = d; }
+    }
+    if (!best) return;
+    f.holding = best;
+    f.grabT = 0;
+    best.heldBy = f;
+    best.escape = 0;
+    best.kvx = best.kvy = best.vz = 0;
+    best.stun = 0;
+    this.popText(f.x, f.y - 150, 'ガシッ', '#fff6e8');
+  }
+
+  private throwHeld(f: Fighter, inp: { x: number; y: number }): void {
+    const o = f.holding;
+    if (!o) return;
+    f.holding = null;
+    o.heldBy = null;
+    const len = Math.hypot(inp.x, inp.y);
+    const dx = len > 0.3 ? inp.x / len : f.facing, dy = len > 0.3 ? inp.y / len : 0;
+    o.x = f.x + dx * 24;
+    o.y = f.y + dy * 10;
+    o.z = HOLD_Z;
+    o.dmg += 12;
+    const kb = 900 * (1 + o.dmg / 90);
+    o.kvx = dx * kb;
+    o.kvy = dy * kb * 0.8;
+    o.vz = 320;
+    o.stun = 0.6;
+    o.flash = 0.1;
+    o.lastHit = { pid: f.pid, t: this.clock };
+    f.punchT = 0.22;
+    f.punchCd = PUNCH_CD;
+    this.shake(0.005, 120);
+    this.popText(f.x, f.y - 160, 'ブン', '#ffb347');
+  }
+
+  /** Lâche ce qu'on tient. escaped : la victime s'est libérée (petit saut, le porteur titube). */
+  private release(holder: Fighter, escaped: boolean): void {
+    const o = holder.holding;
+    if (!o) return;
+    holder.holding = null;
+    holder.grabT = 0;
+    o.heldBy = null;
+    o.escape = 0;
+    o.vz = escaped ? 300 : 120;
+    o.kvx = -holder.facing * (escaped ? 260 : 120);
+    if (escaped) {
+      holder.stun = 0.35;
+      this.popText(o.x, o.y - 160, 'ニゲロ', '#06d6a0');
+    }
+  }
+
+  private pullLever(f: Fighter): void {
+    if (this.hazards.traps.pull(f.pid, this)) {
+      this.popText(this.hazards.traps.leverPos.x, this.hazards.traps.leverPos.y - 70, 'ガチャ', '#ffb347');
+      this.hud.comment(`${f.name} a tiré le levier. Regardez où vous marchez.`);
+    }
+  }
+
+  private ghostPush(f: Fighter): void {
+    f.ghostCd = 0.35;
+    const ring = this.add.circle(f.x, f.y - f.z - 50, 20).setStrokeStyle(4, 0xbfe6ff, 0.9).setDepth(DEPTH.overlay);
+    this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 380, onComplete: () => ring.destroy() });
+    let best: Fighter | null = null, bestD = 90;
+    for (const o of this.order) {
+      if (o.state !== 'alive' || o.heldBy) continue;
+      const d = floorDist(f.x, f.y, o.x, o.y);
+      if (d < bestD) { best = o; bestD = d; }
+    }
+    if (!best) return;
+    f.ghostCd = GHOST_CD;
+    const dx = best.x - f.x, dy = (best.y - f.y) / 0.62;
+    const len = Math.hypot(dx, dy) || 1;
+    const kb = 300 * (1 + best.dmg / 120);
+    best.kvx = (dx / len) * kb;
+    best.kvy = (dy / len) * kb * 0.8;
+    best.stun = Math.max(best.stun, 0.2);
+    best.lastHit = { pid: f.pid, t: this.clock };
+    this.popText(best.x, best.y - 130, 'ヒュー', '#bfe6ff');
+  }
+
+  private becomeGhost(f: Fighter): void {
+    f.state = 'ghost';
+    f.x = Phaser.Math.Clamp(f.x, 60, WORLD_W - 60);
+    f.y = Phaser.Math.Clamp(f.y, 190, WORLD_H - 100);
+    f.z = 0; f.vz = 0; f.kvx = 0; f.kvy = 0; f.stun = 0; f.dmg = 0;
+    f.label.setText(`${f.name} ☠`).setColor('#c9d2ee');
+    f.root.setVisible(true);
+    this.net.setGhost(f.pid, true);
+    this.popText(f.x, f.y - 140, 'おばけ', '#bfe6ff');
+  }
+
+  /* ------------------------------------------------------------ Arena (utilisé par les pièges) */
+
+  startFall(f: Fighter, cause: DeathCause, hole: boolean): void {
+    if (f.state !== 'alive') return;
+    if (f.holding) this.release(f, false);
+    if (f.heldBy) this.release(f.heldBy, false);
+    f.state = 'falling';
+    f.fallT = 0;
+    f.fallCause = cause;
+    f.fallHole = hole;
+    f.vz = hole ? -80 : Math.min(f.vz, 0);
+    f.punchT = 0;
+    this.popText(f.x, f.y - 140, 'ギャー', '#ff8c8c');
+  }
+
+  kill(f: Fighter, info: KillInfo): void {
+    if (f.state === 'dead' || f.state === 'ghost') return;
+    if (f.holding) this.release(f, false);
+    if (f.heldBy) this.release(f.heldBy, false);
+
+    let killer: string | null = info.killer ?? null;
+    if (info.killer === undefined) {
+      const puller = this.hazards.traps.puller;
+      if (info.cause === 'trappe' && puller && this.clock - puller.t < 4 && puller.pid !== f.pid) killer = puller.pid;
+      else if (f.lastHit && this.clock - f.lastHit.t < 5 && f.lastHit.pid !== f.pid) killer = f.lastHit.pid;
+    }
+    const k = killer ? this.byPid.get(killer) : undefined;
+    if (k) k.kills++;
+
+    f.state = 'dead';
+    f.deadT = 0;
+    f.diedAt = this.clock;
+    f.cause = info.cause;
+    this.deaths.push(f);
+    this.gibs(f, info);
+    this.hud.comment(deathLine(info.cause, f.name, k?.name ?? null));
+  }
+
+  /** Les morts, version gore. */
+  private gibs(f: Fighter, info: KillInfo): void {
+    const { x, y } = f;
+    const z = Math.max(f.z, 0);
+    const piece = (part: Part, vx: number, vy: number, vz: number, dz = 40) =>
+      this.gore.piece(partKey(f, part), x + (Math.random() - 0.5) * 16, y, z + dz, vx, vy, vz);
+    switch (info.cause) {
+      case 'chute':
+        this.shake(0.004, 150);
+        break;
+      case 'scie': {
+        const dir = info.dirX ?? (Math.random() < 0.5 ? -1 : 1);
+        this.gore.burst(x, y - 50 - z, 60);
+        this.gore.burst(x, y - 90 - z, 30);
+        this.gore.splat(x, y, 46);
+        piece('head', dir * 120 + (Math.random() - 0.5) * 200, -60, 720, 90);
+        piece('torso', -dir * 160, 40, 420, 55);
+        piece('arm', dir * 320, -90, 520, 60);
+        piece('arm', -dir * 280, 70, 480, 60);
+        piece('legs', (Math.random() - 0.5) * 120, 30, 200, 10);
+        this.popText(x, y - 150, 'ズバッ', '#ff2a3c');
+        break;
+      }
+      case 'presse':
+        this.gore.splat(x, y, 72);
+        this.gore.splat(x + 40, y + 10, 30);
+        this.gore.splat(x - 44, y - 6, 28);
+        this.gore.burst(x, y - 8, 55);
+        piece('head', 520 * (Math.random() < 0.5 ? -1 : 1), (Math.random() - 0.5) * 200, 180, 6);
+        piece('arm', -460, 120, 140, 6);
+        piece('arm', 480, -100, 160, 6);
+        this.shake(0.022, 360);
+        this.popText(x, y - 120, 'グシャ', '#ff2a3c');
+        break;
+      case 'trappe':
+        this.time.delayedCall(380, () => {
+          this.gore.burst(x, y + 4, 45);
+          this.gore.splat(x + 52, y + 8, 18);
+          this.gore.splat(x - 50, y - 4, 14);
+          this.shake(0.006, 160);
+        });
+        this.time.delayedCall(640, () => this.popText(x, y - 40, 'グチャ', '#ff2a3c'));
+        break;
+    }
+  }
+
+  shake(intensity: number, ms = 200): void {
+    this.cameras.main.shake(ms, intensity);
+  }
+
+  popText(x: number, y: number, text: string, color = '#fff6e8'): void {
+    const t = this.add.text(x, y, text, { fontFamily: FD, fontSize: '34px', color })
+      .setOrigin(0.5).setStroke('#141a3a', 7).setDepth(DEPTH.overlay).setScale(0.5).setAngle((Math.random() - 0.5) * 16);
+    this.tweens.add({ targets: t, scale: 1, duration: 140, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: t, y: y - 46, alpha: 0, delay: 360, duration: 520, onComplete: () => t.destroy() });
+  }
+
+  announce(text: string): void {
+    this.hud.announce(text);
+  }
 }
+

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { HostNet } from '../shared/net/host';
 import { Lobby } from './Lobby';
 import { GameView } from './GameView';
+import { Results } from './Results';
 
 export function App({ net }: { net: HostNet }) {
   const snap = useSyncExternalStore(net.subscribe, net.getSnapshot);
@@ -18,6 +19,7 @@ export function App({ net }: { net: HostNet }) {
           {snap.phase === 'playing' && host ? ` ${host.name} peut mettre en pause.` : ''}
         </div>
       )}
+      {snap.phase === 'ended' && snap.result && <Results result={snap.result} players={snap.players} hostName={host?.name ?? null} />}
       {snap.phase === 'paused' && (
         <div className="pause-screen">
           <div className="display pause-title">Pause</div>

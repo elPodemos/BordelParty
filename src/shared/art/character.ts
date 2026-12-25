@@ -69,11 +69,17 @@ function torso(): string {
     el('polygon', { points: '6,-88 25,-88 33,-34 9,-34', fill: 'url(#haori)', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' });
 }
 
-type Mood = 'calm' | 'angry' | 'happy';
+type Mood = 'calm' | 'angry' | 'happy' | 'dead';
 function face(cx: number, cy: number, r: number, mood: Mood, iris: string): string {
   let s = '';
   const ex = [cx + r * 0.02, cx + r * 0.5];
   const ey = cy + r * 0.08, rx = r * 0.15, ry = r * 0.22;
+  if (mood === 'dead') {
+    for (const x of ex) s += el('path', { d: `M ${f1(x - 6)} ${f1(ey - 6)} l 12 12 m 0 -12 l -12 12`, stroke: INK, 'stroke-width': 3.2, 'stroke-linecap': 'round' });
+    s += el('path', { d: `M ${f1(cx + r * 0.08)} ${f1(cy + r * 0.52)} q 9 6 18 0`, fill: 'none', stroke: INK, 'stroke-width': 2.5 });
+    s += el('ellipse', { cx: cx + r * 0.3, cy: cy + r * 0.66, rx: 4.5, ry: 6.5, fill: '#ff6b8a', stroke: INK, 'stroke-width': 1.5 });
+    return s;
+  }
   for (const x of ex) {
     s += el('ellipse', { cx: x, cy: ey, rx, ry, fill: '#fff', stroke: INK, 'stroke-width': 2 });
     s += el('ellipse', { cx: x + 1, cy: ey + 1, rx: rx * 0.78, ry: ry * 0.82, fill: iris });
@@ -213,4 +219,30 @@ export function characterSvg({ color, acc, pose = 'idle', width = 180 }: Charact
 
 export function characterDataUrl(opts: CharacterOptions): string {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(characterSvg(opts));
+}
+
+export type Part = 'head' | 'torso' | 'arm' | 'legs';
+
+/** Morceaux du personnage pour les morts (chacun centré sur son milieu). */
+export function partDataUrl(part: Part, color: number, acc: AccessoryId): string {
+  const tip = PLAYER_COLORS[color] ?? PLAYER_COLORS[0];
+  let vb: [number, number, number, number];
+  let body: string;
+  if (part === 'head') {
+    vb = [-56, -62, 112, 104];
+    body = hairBack(0, 0, HEAD_R, tip) + el('circle', { cx: 0, cy: 0, r: HEAD_R, fill: SKIN, stroke: INK, 'stroke-width': 2.5 }) +
+      face(0, 0, HEAD_R, 'dead', '#000') + hairFront(0, 0, HEAD_R) + accessory(acc, 0, 0, HEAD_R) +
+      el('path', { d: 'M -8 28 q 8 6 16 0 l -2 10 q -6 4 -12 0 z', fill: RED });
+  } else if (part === 'torso') {
+    vb = [-38, -92, 76, 62];
+    body = torso() + el('ellipse', { cx: 0, cy: -88, rx: 12, ry: 5, fill: RED }) + el('ellipse', { cx: 0, cy: -36, rx: 14, ry: 5, fill: RED });
+  } else if (part === 'arm') {
+    vb = [-16, -4, 32, 50];
+    body = arm(0, false) + el('ellipse', { cx: 0, cy: 0, rx: 7, ry: 3.5, fill: RED });
+  } else {
+    vb = [-34, -44, 68, 48];
+    body = legs('idle') + el('ellipse', { cx: 0, cy: -40, rx: 16, ry: 5, fill: RED });
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vb[2] * 2}" height="${vb[3] * 2}" viewBox="${vb.join(' ')}"><defs>${patternDef(color)}</defs>${body}</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }

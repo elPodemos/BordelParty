@@ -1,0 +1,67 @@
+// Répliques du commentateur. {v} = la victime, {k} = le tueur, {w} = le gagnant.
+import type { DeathCause } from '../../shared/protocol';
+
+const ALONE: Record<DeathCause, string[]> = {
+  chute: [
+    '{v} a voulu voir ce qu’il y avait en bas. Spoiler : la mort.',
+    '{v} s’est jeté dans le vide tout seul. Même pas besoin d’aide.',
+    '{v} vient de découvrir la gravité. Elle ne pardonne pas.',
+    '{v} a raté une marche. Il n’y avait pas de marche.',
+  ],
+  scie: [
+    '{v} a été découpé en tranches fines. Parfait pour les sushis.',
+    'La scie a transformé {v} en puzzle de quatre pièces.',
+    '{v} a voulu caresser la scie. Elle n’aime pas qu’on la touche.',
+  ],
+  presse: [
+    '{v} vient d’être aplati comme une crêpe. Ça fera de la place sur le canapé.',
+    '{v} est désormais disponible en format galette.',
+    'La presse est tombée sur {v}. Il ne reste qu’un joli tapis rouge.',
+  ],
+  trappe: [
+    '{v} est passé à la trappe. Littéralement.',
+    '{v} a disparu dans le plancher. On n’en parle plus.',
+    'Le plancher a mangé {v}. Il avait faim.',
+  ],
+};
+
+const KILLED: Record<DeathCause, string[]> = {
+  chute: [
+    '{k} a balancé {v} dans le vide comme un sac de linge sale.',
+    '{v} s’envole grâce à {k}. Atterrissage prévu : jamais.',
+    '{k} vient d’expédier {v} en aller simple pour l’au-delà.',
+    '{k} a fait voler {v}. Pas très loin, mais très bas.',
+  ],
+  scie: [
+    '{k} a poussé {v} dans la scie. Il y en a partout, merci {k}.',
+    '{k} a servi {v} à la scie, en tranches. Bon appétit.',
+  ],
+  presse: [
+    '{k} a coincé {v} sous la presse. Crêpe party chez {k}.',
+    '{v} a été aplati avec l’aimable participation de {k}.',
+  ],
+  trappe: [
+    '{k} a tiré le levier. Adieu {v}, on t’aimait bien. Un peu.',
+    '{k} a ouvert le plancher sous les pieds de {v}. Classe.',
+  ],
+};
+
+const WIN = [
+  '{w} est le dernier debout. Couvert du sang des autres, mais debout.',
+  '{w} gagne ! Les autres sont en morceaux, littéralement.',
+  'Victoire de {w}. Pensez à nettoyer l’estrade.',
+];
+
+export const SUDDEN = 'Mort subite ! Tout s’accélère, priez pour vos âmes.';
+export const NOBODY = 'Tout le monde est mort. Bravo, bande de génies.';
+
+const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
+
+export function deathLine(cause: DeathCause, victim: string, killer: string | null): string {
+  const tpl = killer ? pick(KILLED[cause]) : pick(ALONE[cause]);
+  return tpl.replaceAll('{v}', victim).replaceAll('{k}', killer ?? '');
+}
+
+export function winLine(winner: string): string {
+  return pick(WIN).replaceAll('{w}', winner);
+}

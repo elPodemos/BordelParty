@@ -1,6 +1,6 @@
 // Côté téléphone : connexion au salon, reconnexion automatique, envoi des commandes.
 import Peer, { type DataConnection } from 'peerjs';
-import type { ClientMsg, HostAction, HostMsg, InputMsg, Phase, PlayerPublic, Profile } from '../protocol';
+import type { ClientMsg, HostAction, HostMsg, InputMsg, Phase, PlayerPublic, Profile, RoundResult } from '../protocol';
 import { PEER_OPTIONS, RETRYABLE, peerIdFor } from './peer';
 import { Store } from './store';
 
@@ -14,6 +14,7 @@ export interface ClientSnapshot {
   phase: Phase;
   players: PlayerPublic[];
   hostPid: string | null;
+  result: RoundResult | null;
   rtt: number | null;
 }
 
@@ -49,7 +50,7 @@ export class ClientNet extends Store<ClientSnapshot> {
   private pingTimer?: number;
 
   constructor() {
-    super({ status: 'idle', refused: null, failures: 0, code: '', phase: 'lobby', players: [], hostPid: null, rtt: null });
+    super({ status: 'idle', refused: null, failures: 0, code: '', phase: 'lobby', players: [], hostPid: null, result: null, rtt: null });
   }
 
   get isHost(): boolean { return this.snap.hostPid === this.pid; }
@@ -132,7 +133,7 @@ export class ClientNet extends Store<ClientSnapshot> {
 
   private onMsg(m: HostMsg): void {
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'state') this.set({ phase: m.phase, players: m.players, hostPid: m.hostPid });
+    if (m.t === 'state') this.set({ phase: m.phase, players: m.players, hostPid: m.hostPid, result: m.result });
     else if (m.t === 'refused') this.set({ status: 'refused', refused: m.reason });
     else if (m.t === 'pong') this.set({ rtt: Math.round(performance.now() - m.s) });
   }

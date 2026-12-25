@@ -2,7 +2,7 @@
 // pause au centre pour l'hôte. Les appuis ne passent pas par React : tout est envoyé immédiatement.
 import { useEffect, useRef, type PointerEvent as RPointerEvent } from 'react';
 import type { ClientNet, ClientSnapshot } from '../shared/net/client';
-import { BTN, PLAYER_COLORS, type PlayerPublic } from '../shared/protocol';
+import { BTN, CAUSE_LABELS, PLAYER_COLORS, type PlayerPublic } from '../shared/protocol';
 
 interface Props { net: ClientNet; snap: ClientSnapshot; me: PlayerPublic }
 
@@ -99,12 +99,12 @@ export function Controller({ net, snap, me }: Props) {
   };
 
   return (
-    <main className="ctrl" onContextMenu={(e) => e.preventDefault()}>
+    <main className={`ctrl${me.ghost ? ' is-ghost' : ''}`} onContextMenu={(e) => e.preventDefault()}>
       <div className="ctrl-top">
         <div className="chip">
           <span className="dot" style={{ background: PLAYER_COLORS[me.color] }} />
           <strong>{me.name}</strong>
-          <span className="chip-state">{isHost ? '♛ Hôte' : 'Joueur'}</span>
+          <span className="chip-state">{me.ghost ? '☠ Fantôme' : isHost ? '♛ Hôte' : 'Joueur'}</span>
         </div>
         {isHost && playing && (
           <button type="button" className="pause-btn" aria-label="Mettre en pause" onClick={() => net.hostAction('pause')}>
@@ -129,6 +129,12 @@ export function Controller({ net, snap, me }: Props) {
         ))}
       </div>
 
+      {me.ghost && playing && (
+        <div className="ghost-tip" role="status">Tu es mort. Coup : pousser les vivants · Agir près du levier : ouvrir les trappes</div>
+      )}
+
+      {snap.phase === 'ended' && <RoundOver net={net} snap={snap} isHost={isHost} />}
+
       {snap.phase === 'paused' && (
         <div className="ctrl-pause">
           <div className="display pause-word">Pause</div>
@@ -148,5 +154,31 @@ export function Controller({ net, snap, me }: Props) {
         <p>La manette se tient à l'horizontale.</p>
       </div>
     </main>
+  );
+}
+
+function RoundOver({ net, snap, isHost }: { net: ClientNet; snap: ClientSnapshot; isHost: boolean }) {
+  const r = snap.result;
+  const winner = r?.winner ? snap.players.find((p) => p.pid === r.winner) : undefined;
+  const rank = r ? r.ranking.findIndex((x) => x.pid === net.pid) : -1;
+  const mine = r && rank >= 0 ? r.ranking[rank] : undefined;
+  const won = !!r && r.winner === net.pid;
+  return (
+    <div className="ctrl-pause">
+      <div className="display pause-word">{won ? 'Tu as survécu !' : winner ? `${winner.name} gagne` : 'Personne ne survit'}</div>
+      {mine && (
+        <p className="lead small">
+          {rank + 1}{rank === 0 ? 'er' : 'e'} · {mine.kills} kill{mine.kills > 1 ? 's' : ''}{mine.cause ? ` · ${CAUSE_LABELS[mine.cause]}` : ''}
+        </p>
+      )}
+      {isHost ? (
+        <div className="pause-actions">
+          <button className="btn primary big" type="button" onClick={() => net.hostAction('start')}>Rejouer</button>
+          <button className="btn" type="button" onClick={() => net.hostAction('lobby')}>Retour au salon</button>
+        </div>
+      ) : (
+        <p className="lead small">L’hôte choisit la suite.</p>
+      )}
+    </div>
   );
 }

@@ -3,7 +3,7 @@
 // et « input » (rapide : joystick et boutons, les paquets perdus ne sont pas renvoyés).
 import Peer, { type DataConnection } from 'peerjs';
 import {
-  type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic,
+  type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic, type RoundResult,
   MAX_PLAYERS, PLAYER_COLORS, cleanName, isAccessory,
 } from '../protocol';
 import { PEER_OPTIONS, peerIdFor, randomCode } from './peer';
@@ -21,6 +21,8 @@ export interface HostSnapshot {
   phase: Phase;
   players: PlayerPublic[];
   hostPid: string | null;
+  roundId: number; // change à chaque nouvelle manche
+  result: RoundResult | null;
 }
 
 const ROOM_KEY = 'bp-room';
@@ -32,11 +34,27 @@ export class HostNet extends Store<HostSnapshot> {
   private removeTimers = new Map<string, number>();
 
   constructor() {
-    super({ status: 'connecting', code: '', phase: 'lobby', players: [], hostPid: null });
+    super({ status: 'connecting', code: '', phase: 'lobby', players: [], hostPid: null, roundId: 0, result: null });
   }
 
   get phase(): Phase { return this.snap.phase; }
   get hostPid(): string | null { return this.snap.hostPid; }
+  get roundId(): number { return this.snap.roundId; }
+
+  /** Appelé par le jeu quand un joueur meurt (true) ; remis à false au début de chaque manche. */
+  setGhost(pid: string, ghost: boolean): void {
+    const p = this.players.get(pid);
+    if (!p || p.ghost === ghost) return;
+    p.ghost = ghost;
+    this.refresh();
+  }
+
+  /** Appelé par le jeu à la fin de la manche. */
+  endRound(result: RoundResult): void {
+    if (this.phase !== 'playing') return;
+    this.set({ phase: 'ended', result });
+    this.refresh();
+  }
 
   /** Démarre le salon. Après un rechargement de la page, on réutilise le même code pour que les téléphones se reconnectent seuls. */
   start(): void {
@@ -109,7 +127,7 @@ export class HostNet extends Store<HostSnapshot> {
           if (this.players.size >= MAX_PLAYERS) return this.refuse(conn, 'full');
           player = {
             pid, name: cleanName(m.name), color: this.freeColor(m.color, pid), acc: isAccessory(m.acc) ? m.acc : 'aucun',
-            connected: true, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1 },
+            connected: true, ghost: false, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1 },
           };
           this.players.set(pid, player);
         }
@@ -143,11 +161,15 @@ export class HostNet extends Store<HostSnapshot> {
 
   hostAction(a: HostAction): void {
     const phase = this.phase;
-    if (a === 'start' && phase === 'lobby' && this.connectedCount() > 0) this.set({ phase: 'playing' });
+    if (a === 'start' && (phase === 'lobby' || phase === 'ended') && this.connectedCount() > 0) {
+      for (const p of this.players.values()) { p.ghost = false; p.input = { x: 0, y: 0, b: 0, q: p.input.q }; }
+      this.set({ phase: 'playing', roundId: this.snap.roundId + 1, result: null });
+    }
     else if (a === 'pause' && phase === 'playing') this.set({ phase: 'paused' });
     else if (a === 'resume' && phase === 'paused') this.set({ phase: 'playing' });
     else if (a === 'lobby' && phase !== 'lobby') {
-      this.set({ phase: 'lobby' });
+      this.set({ phase: 'lobby', result: null });
+      for (const p of this.players.values()) p.ghost = false;
       for (const [pid, pl] of this.players) if (!pl.connected) this.scheduleRemoval(pid);
     } else return;
     this.refresh();
@@ -206,9 +228,9 @@ export class HostNet extends Store<HostSnapshot> {
     }
     const players = [...this.players.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
-      .map(({ pid, name, color, acc, connected }) => ({ pid, name, color, acc, connected }));
+      .map(({ pid, name, color, acc, connected, ghost }) => ({ pid, name, color, acc, connected, ghost }));
     this.set({ players, hostPid });
-    const msg: HostMsg = { t: 'state', phase: this.snap.phase, players, hostPid };
+    const msg: HostMsg = { t: 'state', phase: this.snap.phase, players, hostPid, result: this.snap.result };
     for (const p of this.players.values()) if (p.ctrl) this.send(p.ctrl, msg);
   }
 

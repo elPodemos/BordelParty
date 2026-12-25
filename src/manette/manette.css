@@ -103,3 +103,11 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
   .rotate-hint .display { font-size: 30px; color: var(--gold); }
   .rotate-hint p { margin: 0; color: var(--cream-dim); font-size: 17px; }
 }
+
+/* Mort : la manette pâlit et rappelle ce que peut faire un fantôme. */
+.ctrl.is-ghost .pad-btn { filter: saturate(0.25) brightness(1.1); }
+.ghost-tip {
+  position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 5; pointer-events: none;
+  background: rgba(191, 208, 255, 0.16); border: 1px solid rgba(191, 208, 255, 0.5); color: #e6ecff;
+  padding: 8px 14px; border-radius: 999px; font-size: 14px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+}
