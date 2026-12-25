@@ -138,6 +138,14 @@ export class Armory {
     this.items.push({ w, x, y, z, vz: 0, img, shadow, glow, t: Math.random() * 6 });
   }
 
+  /** Livraison d'armes : plusieurs objets tombent d'un coup, sans tenir compte du maximum. */
+  rain(n: number): void {
+    for (let i = 0; i < n; i++) {
+      const p = this.freeSpot();
+      this.drop(this.randomWeapon(), p.x, p.y, 520 + i * 180);
+    }
+  }
+
   /** Ramasser l'objet le plus proche. Renvoie false s'il n'y a rien à portée. */
   pickup(f: Fighter, c: Combat): boolean {
     let best: Item | null = null, bestD = 60;

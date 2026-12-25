@@ -25,6 +25,7 @@ Tous les sons et la musique sont générés par le navigateur ; la voix est la s
 - **Joystick** : se déplacer. **Saut**, **Dash** (bouscule ceux qu'on traverse).
 - **Coup** : frapper, ou utiliser l'arme en main (maintenir pour la tronçonneuse).
 - **Agir** : ramasser une arme, attraper un joueur puis le lancer, tirer le levier des trappes.
+- Toutes les 20 à 35 secondes, un événement secoue l'arène : vent divin, saké renversé (ça glisse), pleine lune (gravité faible), pluie de lanternes en feu, livraison d'armes.
 - Mort, on devient fantôme : **Coup** pousse les vivants, **Agir** près du levier ouvre les trappes.
 
 ## En ligne (GitHub Pages)

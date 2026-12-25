@@ -6,10 +6,11 @@ export type Sfx =
   | 'splat' | 'gore' | 'scream' | 'fall' | 'cut'
   | 'crush' | 'warn' | 'trapWarn' | 'trapOpen' | 'lever'
   | 'beep' | 'go' | 'sudden' | 'win'
-  | 'shotgun' | 'explosion' | 'harpoon' | 'pickup' | 'drop' | 'ghost' | 'push' | 'break' | 'tick';
+  | 'shotgun' | 'explosion' | 'harpoon' | 'pickup' | 'drop' | 'ghost' | 'push' | 'break' | 'tick'
+  | 'event' | 'fire' | 'whistle';
 
 export type MusicMode = 'off' | 'lobby' | 'fight' | 'sudden';
-export type LoopId = 'saw' | 'chainsaw';
+export type LoopId = 'saw' | 'chainsaw' | 'wind';
 
 const IN_SCALE = [0, 1, 5, 7, 8]; // gamme « in » (miyako-bushi) : sonne tout de suite japonais
 
@@ -273,6 +274,22 @@ class AudioEngine {
         this.noise(o, 'highpass', 2000, 800, t, 0.2, 0.6);
         this.tone(o, 'square', 300, 90, t, 0.18, 0.2);
         break;
+      case 'event':
+        // trois coups de cloche (kane) puis un taiko
+        for (let i = 0; i < 3; i++) {
+          this.tone(o, 'sine', 1720, 1700, t + i * 0.16, 0.3, 0.3);
+          this.tone(o, 'sine', 2590, 2560, t + i * 0.16, 0.2, 0.18);
+        }
+        this.drum(o, t + 0.5, 1);
+        break;
+      case 'fire':
+        this.noise(o, 'lowpass', 1200, 300, t, 0.6, 0.6, 0.7, 0.01);
+        for (let i = 0; i < 6; i++) this.noise(o, 'highpass', 3000, 3000, t + Math.random() * 0.5, 0.02, 0.35);
+        this.tone(o, 'sine', 80, 40, t, 0.3, 0.6);
+        break;
+      case 'whistle':
+        this.tone(o, 'sine', 1800, 700, t, 0.5, 0.12, 0.03);
+        break;
       case 'tick':
         this.noise(o, 'highpass', 5000, 5000, t, 0.02, 0.4);
         break;
@@ -296,7 +313,15 @@ class AudioEngine {
       const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
       const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
       const osc: OscillatorNode[] = [];
-      if (id === 'saw') {
+      if (id === 'wind') {
+        const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+        bp.frequency.value = 420; bp.Q.value = 0.6;
+        const lfo = ctx.createOscillator(); lfo.frequency.value = 0.3;
+        const lg = ctx.createGain(); lg.gain.value = 260;
+        lfo.connect(lg).connect(bp.frequency);
+        src.connect(bp); bp.connect(gain);
+        src.start(); lfo.start();
+      } else if (id === 'saw') {
         bp.frequency.value = 2400;
         for (const f of [430, 437, 862]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(bp); osc.push(o); }
       } else {

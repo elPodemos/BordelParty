@@ -10,6 +10,7 @@ import { Gore } from './gore';
 import { Hazards } from './hazards';
 import { Hud } from './hud';
 import { NOBODY, SUDDEN, deathLine, winLine } from './lines';
+import { ArenaEvents } from './events';
 import { Armory, type Combat, WEAPONS, type WeaponId, weaponTexture } from './weapons';
 import { audio, type Sfx } from '../audio/engine';
 import { voice } from '../audio/voice';
@@ -44,6 +45,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private deaths: Fighter[] = [];
   gore!: Gore;
   private armory!: Armory;
+  private arenaEvents!: ArenaEvents;
   private lastBig = '';
   private hazards!: Hazards;
   private hud!: Hud;
@@ -66,7 +68,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
   create(): void {
     this.round = this.net.roundId;
-    this.order = [];
+    this.order.length = 0; // même tableau : les événements d’arène le lisent
     this.byPid.clear();
     this.deaths = [];
     this.ready = false;
@@ -86,6 +88,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.hazards = new Hazards(this);
     this.hud = new Hud(this);
     this.armory = new Armory(this);
+    this.arenaEvents = new ArenaEvents(this);
     this.lastBig = '';
     this.hud.setTimer(ROUND_TIME, false);
 
@@ -234,6 +237,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
       this.separate();
       if (fighting) this.hazards.update(dt, this);
       this.armory.update(dt, this, fighting && this.endT < 0, this.clock, this.sudden);
+      this.arenaEvents.update(dt, this.eventApi, fighting && this.endT < 0, this.sudden, this.clock);
       this.gore.update(dt);
     }
     for (const f of this.order) this.render(f);
@@ -332,6 +336,11 @@ export class FosseScene extends Phaser.Scene implements Combat {
       const k = f.holding ? 0.7 : f.revving ? 0.6 : 1;
       vx = inp.x * SPEED * k;
       vy = inp.y * SPEED * 0.8 * k;
+      if (this.arenaEvents.mods.slippery) {
+        // saké renversé : le joystick accélère au lieu de déplacer directement
+        f.kvx += vx * 1.5 * dt; f.kvy += vy * 1.5 * dt;
+        vx = vy = 0;
+      }
       if (Math.abs(inp.x) > 0.15) f.facing = inp.x > 0 ? 1 : -1;
 
       if (pressed & BTN.dash && f.dashCd === 0 && !f.holding) {
@@ -373,13 +382,14 @@ export class FosseScene extends Phaser.Scene implements Combat {
       }
     }
 
-    f.x += (vx + f.kvx) * dt;
+    const mods = this.arenaEvents.mods;
+    f.x += (vx + f.kvx + mods.windX) * dt;
     f.y += (vy + f.kvy) * dt;
-    const decay = Math.pow(f.stun > 0 || f.z > 0 ? 0.03 : 0.0008, dt);
+    const decay = Math.pow(f.stun > 0 || f.z > 0 ? 0.03 : mods.slippery ? 0.35 : 0.0008, dt);
     f.kvx *= decay; f.kvy *= decay;
 
     if (f.z > 0 || f.vz > 0) {
-      f.vz -= GRAVITY * dt;
+      f.vz -= GRAVITY * mods.gravity * dt;
       f.z = Math.max(0, f.z + f.vz * dt);
       if (f.z === 0) f.vz = 0;
     }
@@ -701,6 +711,15 @@ export class FosseScene extends Phaser.Scene implements Combat {
     switch (info.cause) {
       case 'chute':
         this.shake(0.004, 150);
+        // tombé devant ou sur les côtés : on voit l'arrivée en bas de la fosse
+        if (y > TL.y + 6) {
+          const sy = Math.min(y - f.z, WORLD_H - 16);
+          this.gore.burst(x, sy, 45);
+          this.gore.burst(x, sy - 20, 25);
+          this.popText(x, sy - 60, 'グシャ', '#ff2a3c');
+          this.sfx('splat', x);
+          this.sfx('gore', x, 0.6);
+        }
         break;
       case 'scie': {
         const dir = info.dirX ?? (Math.random() < 0.5 ? -1 : 1);
@@ -797,6 +816,33 @@ export class FosseScene extends Phaser.Scene implements Combat {
   announce(text: string): void {
     this.hud.announce(text);
   }
+
+  /** Ce que les événements d'arène peuvent faire. */
+  private eventApi = {
+    fighters: this.order as Iterable<Fighter>,
+    announce: (t: string) => this.hud.announce(t),
+    say: (t: string) => voice.say(t, true),
+    sfx: (n: Sfx, x?: number, v?: number) => this.sfx(n, x, v),
+    shake: (i: number, ms?: number) => this.shake(i, ms),
+    popText: (x: number, y: number, t: string, c?: string) => this.popText(x, y, t, c),
+    dropWeapons: (n: number) => this.armory.rain(n),
+    setEventLabel: (t: string | null) => this.hud.setEvent(t),
+    blast: (x: number, y: number, r: number, dmg: number, base: number) => {
+      for (const o of this.order) {
+        if (o.state !== 'alive' || o.heldBy) continue;
+        const d = floorDist(x, y, o.x, o.y);
+        if (d >= r || o.z > 90) continue;
+        const k = 1 - d / (r * 1.2);
+        o.dmg += Math.round(dmg * k);
+        const dx = o.x - x || 1, dy = (o.y - y) / 0.62, len = Math.hypot(dx, dy) || 1;
+        const kb = base * k * (1 + o.dmg / 70);
+        o.kvx = (dx / len) * kb; o.kvy = (dy / len) * kb * 0.8;
+        o.vz = Math.max(o.vz, 260);
+        o.stun = Math.max(o.stun, 0.4);
+        o.flash = 0.1;
+      }
+    },
+  };
 
   sfx(name: Sfx, x?: number, vol = 1): void {
     audio.play(name, x === undefined ? 0 : x / (WORLD_W / 2) - 1, vol);

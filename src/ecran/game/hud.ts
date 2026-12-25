@@ -14,6 +14,7 @@ export class Hud {
   private banner: Phaser.GameObjects.Text;
   private bannerT = 0;
   private center: Phaser.GameObjects.Text;
+  private eventText: Phaser.GameObjects.Text;
   private feed: { text: Phaser.GameObjects.Text; t: number }[] = [];
   private chips = new Map<string, { bg: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text; state: Phaser.GameObjects.Text }>();
 
@@ -24,6 +25,8 @@ export class Hud {
     this.timerText = scene.add.text(34, 40, '3:00', { fontFamily: FD, fontSize: '38px', color: '#fff6e8' }).setDepth(DEPTH.hud);
     this.banner = scene.add.text(WORLD_W / 2, 118, '', { fontFamily: FD, fontSize: '28px', color: '#fff6e8', backgroundColor: '#c8102e', padding: { x: 18, y: 8 } })
       .setOrigin(0.5).setDepth(DEPTH.hud).setVisible(false);
+    this.eventText = scene.add.text(18, 100, '', { fontFamily: FB, fontSize: '15px', fontStyle: 'bold', color: '#141a3a', backgroundColor: '#ffb347', padding: { x: 10, y: 5 } })
+      .setDepth(DEPTH.hud).setVisible(false);
     this.center = scene.add.text(WORLD_W / 2, WORLD_H / 2 - 40, '', { fontFamily: FD, fontSize: '120px', color: '#ffb347' })
       .setOrigin(0.5).setStroke('#141a3a', 14).setDepth(DEPTH.hud).setVisible(false);
   }
@@ -36,6 +39,13 @@ export class Hud {
     }
     const s = Math.max(0, Math.ceil(seconds));
     this.timerText.setText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`).setColor(s <= 10 ? '#ff5a36' : '#fff6e8');
+  }
+
+  /** Événement en cours, sous le chrono. */
+  setEvent(text: string | null): void {
+    if (!text) { this.eventText.setVisible(false); return; }
+    if (this.eventText.text !== text) this.eventText.setText(text);
+    this.eventText.setVisible(true);
   }
 
   /** Grand texte au centre (compte à rebours, « BASTON ! »). */

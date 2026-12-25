@@ -1,20 +1,21 @@
 // Répliques du commentateur. {v} = la victime, {k} = le tueur, {w} = le gagnant.
+// Tournures neutres : on ne connaît pas le genre des joueurs.
 import type { DeathCause } from '../../shared/protocol';
 
 const ALONE: Record<DeathCause, string[]> = {
   chute: [
     '{v} a voulu voir ce qu’il y avait en bas. Spoiler : la mort.',
-    '{v} s’est jeté dans le vide tout seul. Même pas besoin d’aide.',
+    '{v} saute dans le vide sans l’aide de personne. Quelle autonomie.',
     '{v} vient de découvrir la gravité. Elle ne pardonne pas.',
     '{v} a raté une marche. Il n’y avait pas de marche.',
   ],
   scie: [
-    '{v} a été découpé en tranches fines. Parfait pour les sushis.',
+    'La scie vient de débiter {v} en tranches fines. Parfait pour les sushis.',
     'La scie a transformé {v} en puzzle de quatre pièces.',
     '{v} a voulu caresser la scie. Elle n’aime pas qu’on la touche.',
   ],
   presse: [
-    '{v} vient d’être aplati comme une crêpe. Ça fera de la place sur le canapé.',
+    'La presse vient d’aplatir {v} comme une crêpe. Ça fera de la place sur le canapé.',
     '{v} est désormais disponible en format galette.',
     'La presse est tombée sur {v}. Il ne reste qu’un joli tapis rouge.',
   ],
@@ -26,10 +27,10 @@ const ALONE: Record<DeathCause, string[]> = {
   ],
   grenade: [
     '{v} a gardé sa grenade un peu trop longtemps. On retrouvera des bouts jusqu’au Nouvel An.',
-    'La grenade de {v} lui est revenue en pleine figure. Le karma, version explosive.',
+    'La grenade de {v} lui revient en pleine figure. Le karma, version explosive.',
   ],
   trappe: [
-    '{v} est passé à la trappe. Littéralement.',
+    '{v} passe à la trappe. Littéralement.',
     '{v} a disparu dans le plancher. On n’en parle plus.',
     'Le plancher a mangé {v}. Il avait faim.',
   ],
@@ -48,10 +49,10 @@ const KILLED: Record<DeathCause, string[]> = {
   ],
   presse: [
     '{k} a coincé {v} sous la presse. Crêpe party chez {k}.',
-    '{v} a été aplati avec l’aimable participation de {k}.',
+    'La presse aplatit {v}, avec l’aimable participation de {k}.',
   ],
   tronconneuse: [
-    '{k} a sorti la tronçonneuse. {v} est maintenant livré en kit.',
+    '{k} a sorti la tronçonneuse. {v} est maintenant livrable en kit.',
     '{k} découpe {v} en deux à la tronçonneuse. Massacre au matsuri.',
     'Vroum vroum. {k} a transformé {v} en tartare.',
   ],
@@ -72,13 +73,13 @@ const KILLED: Record<DeathCause, string[]> = {
 };
 
 const WIN = [
-  '{w} est le dernier debout. Couvert du sang des autres, mais debout.',
-  '{w} gagne ! Les autres sont en morceaux, littéralement.',
+  'Il ne reste que {w} debout. Couvert du sang des autres, mais debout.',
+  'Victoire pour {w} ! Les autres sont en morceaux, littéralement.',
   'Victoire de {w}. Pensez à nettoyer l’estrade.',
 ];
 
 export const SUDDEN = 'Mort subite ! Tout s’accélère, priez pour vos âmes.';
-export const NOBODY = 'Tout le monde est mort. Bravo, bande de génies.';
+export const NOBODY = 'Plus personne de vivant. Bravo, bande de génies.';
 
 const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
 
