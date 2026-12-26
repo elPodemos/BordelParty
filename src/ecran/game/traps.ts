@@ -18,9 +18,11 @@ const alive = (a: Arena): Fighter[] => [...a.fighters].filter((f) => f.state ===
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Ce qu'on peut actionner avec « Agir » : levier, gong, bouton. */
+/** Les mécanismes qu'un joueur peut actionner ; chacun a sa réplique. */
+export type UseId = 'levier' | 'gong' | 'tir' | 'ponts';
 export interface Usable {
   x: number; y: number; h: number;
-  verb: string;
+  verb: UseId;
   use(pid: string, a: Arena): boolean;
 }
 
@@ -163,7 +165,7 @@ class FireWheel {
     const sw = { x: 2060, y: 320 };
     this.art = new SwitchArt(scene, 'gong', sw.x, sw.y, VERANDA_H, 'GONG');
     this.usable = {
-      ...sw, h: VERANDA_H, verb: 'frappé le gong',
+      ...sw, h: VERANDA_H, verb: 'gong',
       use: (pid, a) => {
         if (this.rolling) return false;
         a.sfx('gong', sw.x);
@@ -503,7 +505,7 @@ class ShootingStand {
     const sw = { x: 2530, y: 1250 };
     this.art = new SwitchArt(scene, 'button', sw.x, sw.y, 0, 'TIR');
     this.usable = {
-      ...sw, h: 0, verb: 'déclenché le stand de tir',
+      ...sw, h: 0, verb: 'tir',
       use: (pid, a) => {
         if (this.cd > 0) return false;
         this.cd = 9;
@@ -576,7 +578,7 @@ class River {
     const sw = { x: 600, y: 930 };
     this.art = new SwitchArt(scene, 'lever', sw.x, sw.y, 0, 'PONTS');
     this.usable = {
-      ...sw, h: 0, verb: 'fait sauter les ponts',
+      ...sw, h: 0, verb: 'ponts',
       use: (pid, a) => {
         if (this.broken > 0) return false;
         this.by = { pid, t: a.clock };

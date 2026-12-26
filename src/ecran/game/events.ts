@@ -2,6 +2,7 @@
 import Phaser from 'phaser';
 import { DEPTH, REGIONS, VIEW_H, VIEW_W, groundAt, isFloor, randomFloorPoint } from './geometry';
 import type { Fighter } from './fighter';
+import type { LineKind } from './lines';
 import { audio, type Sfx } from '../audio/engine';
 
 export type EventId = 'vent' | 'sake' | 'lune' | 'lanternes' | 'armes';
@@ -16,7 +17,7 @@ export interface Mods {
 export interface EventApi {
   readonly fighters: Iterable<Fighter>;
   announce(text: string): void;
-  say(text: string): void;
+  say(kind: LineKind): void;
   sfx(name: Sfx, x?: number, vol?: number): void;
   shake(intensity: number, ms?: number): void;
   popText(x: number, y: number, text: string, color?: string): void;
@@ -26,12 +27,12 @@ export interface EventApi {
   setEventLabel(text: string | null): void;
 }
 
-const INFO: Record<EventId, { banner: string; line: string; dur: number }> = {
-  vent: { banner: 'VENT DIVIN', line: 'Kamikaze ! Un vent divin balaie l’estrade. Accrochez-vous.', dur: 7 },
-  sake: { banner: 'SAKÉ RENVERSÉ', line: 'Quelqu’un a renversé le saké. Ça glisse, ça glisse !', dur: 9 },
-  lune: { banner: 'PLEINE LUNE', line: 'Pleine lune : la gravité part en vacances. Les coups envoient très loin.', dur: 9 },
-  lanternes: { banner: 'PLUIE DE LANTERNES', line: 'Les lanternes se décrochent ! Regardez en l’air.', dur: 6 },
-  armes: { banner: 'LIVRAISON D’ARMES', line: 'Livraison d’armes ! Servez-vous, c’est gratuit.', dur: 0 },
+const INFO: Record<EventId, { banner: string; dur: number }> = {
+  vent: { banner: 'VENT DIVIN', dur: 7 },
+  sake: { banner: 'SAKÉ RENVERSÉ', dur: 9 },
+  lune: { banner: 'PLEINE LUNE', dur: 9 },
+  lanternes: { banner: 'PLUIE DE LANTERNES', dur: 6 },
+  armes: { banner: 'LIVRAISON D’ARMES', dur: 0 },
 };
 
 interface Lantern { x: number; y: number; gh: number; h: number; warn: number; ring: Phaser.GameObjects.Ellipse; img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Ellipse }
@@ -57,7 +58,7 @@ export class ArenaEvents {
   private current: EventId | null = null;
   private last: EventId | null = null;
   private t = 0;           // temps restant de l'événement en cours
-  private nextT = 24;      // premier événement après 24 s
+  private nextT = 20;      // premier événement après 20 s
   private lanterns: Lantern[] = [];
   private lanternT = 0;
   private fx: Phaser.GameObjects.Graphics;
@@ -136,7 +137,7 @@ export class ArenaEvents {
       case 'armes': api.dropWeapons(4); break;
     }
     api.announce(banner);
-    api.say(INFO[id].line);
+    api.say(id);
     api.sfx('event');
     if (INFO[id].dur === 0) this.finish(api);
   }

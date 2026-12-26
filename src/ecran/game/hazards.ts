@@ -4,7 +4,7 @@ import { DEPTH, floorDist, groundAt, randomFloorPoint } from './geometry';
 import type { Arena, Fighter } from './fighter';
 import type { DeathCause } from '../../shared/protocol';
 import type { Stage } from './stage';
-import { Traps, type Usable } from './traps';
+import { Traps, type Usable, type UseId } from './traps';
 import { type LightSource, quality } from './lighting';
 import { audio } from '../audio/engine';
 
@@ -44,13 +44,13 @@ class Saw {
   img: Phaser.GameObjects.Image;
   x: number;
   dir = 1;
-  wait = 0;
+  wait = 7;
   readonly y: number;
   active: boolean;
 
   constructor(scene: Phaser.Scene, y: number, private l: number, private r: number, active: boolean, private speed: number) {
     this.y = y;
-    this.x = l + 60 + Math.random() * (r - l - 120);
+    this.x = l + 60; // garée au bout du rail, elle démarre après quelques secondes
     this.active = active;
     this.img = scene.add.image(this.x, this.y - 26, 'saw').setScale(1.45).setVisible(active);
     if (quality.high) this.img.preFX?.addGlow(0xff7a3a, 2, 0, false, 0.1, 8);
@@ -70,7 +70,13 @@ class Saw {
     for (const f of arena.fighters) {
       if (f.state !== 'alive' || f.z > 28 || f.heldBy) continue;
       if (Math.abs(f.y - this.y) < 30 && Math.abs(f.x - this.x) < 64) {
-        arena.kill(f, { cause: 'scie', dirX: this.dir, dirY: 0 });
+        if (f.dmg < 35) {
+          // encore frais : grosse entaille et projection, pas la mort
+          if (f.stun > 0.2) continue;
+          arena.knock(f, this.dir * 0.5, f.y >= this.y ? 1 : -1, 38, 420, null, 380);
+          arena.bleed(f.x, f.y - 50, 40);
+          arena.sfx('cut', f.x, 0.8);
+        } else arena.kill(f, { cause: 'scie', dirX: this.dir, dirY: 0 });
         arena.shake(0.012, 260);
       }
     }
@@ -83,7 +89,8 @@ type CrushPhase = 'idle' | 'warn' | 'fall' | 'hold' | 'rise';
 
 class Crusher {
   private phase: CrushPhase = 'idle';
-  private t = 9;     // un peu de répit au début de la manche
+  private lastPid = '';
+  private t = 10;    // un peu de répit au début de la manche
   private tx = 0; private ty = 0; private th = 0; // cible et hauteur du sol visé
   private block: Phaser.GameObjects.Image;
   private chain: Phaser.GameObjects.Graphics;
@@ -92,7 +99,7 @@ class Crusher {
   private h = 0; // hauteur du bloc au-dessus du sol
 
   constructor(scene: Phaser.Scene) {
-    this.warn = scene.add.ellipse(0, 0, 250, 96, 0xc8102e, 0.25).setStrokeStyle(4, 0xff5a36).setDepth(DEPTH.traps + 0.5).setVisible(false);
+    this.warn = scene.add.ellipse(0, 0, 200, 124, 0xc8102e, 0.25).setStrokeStyle(4, 0xff5a36).setDepth(DEPTH.traps + 0.5).setVisible(false);
     this.mark = scene.add.text(0, 0, '!', { fontFamily: "'Reggae One', sans-serif", fontSize: '64px', color: '#ffb347' })
       .setOrigin(0.5).setStroke('#141a3a', 6).setVisible(false);
     this.chain = scene.add.graphics().setVisible(false);
@@ -121,7 +128,7 @@ class Crusher {
         break;
       case 'rise':
         this.h = 420 * (1 - this.t / 0.45);
-        if (this.t <= 0) { this.show(false); this.phase = 'idle'; this.t = arena.sudden ? 1.4 : 3.8; }
+        if (this.t <= 0) { this.show(false); this.phase = 'idle'; this.t = arena.sudden ? 1.6 : 5; }
         break;
     }
     if (this.phase === 'fall' || this.phase === 'hold' || this.phase === 'rise') {
@@ -131,10 +138,16 @@ class Crusher {
     }
   }
 
+  threatens(x: number, y: number): boolean { return this.phase === 'warn' && floorDist(x, y, this.tx, this.ty) < 130; }
+
   private aim(arena: Arena): void {
     const alive = [...arena.fighters].filter((f) => f.state === 'alive');
-    if (alive.length && Math.random() < 0.55) {
-      const f = alive[Math.floor(Math.random() * alive.length)];
+    // jamais deux fois de suite la même personne
+    const others = alive.filter((f) => f.pid !== this.lastPid);
+    this.lastPid = '';
+    if (others.length && Math.random() < 0.45) {
+      const f = others[Math.floor(Math.random() * others.length)];
+      this.lastPid = f.pid;
       this.tx = f.x; this.ty = f.y;
     } else {
       const p = randomFloorPoint(['court', 'court', 'alley', 'entry', 'veranda']);
@@ -159,7 +172,7 @@ class Crusher {
     arena.sfx('crush', this.tx);
     for (const f of arena.fighters) {
       if (f.state !== 'alive' || f.z - this.th > 60 || f.z < this.th - 30) continue;
-      if (floorDist(f.x, f.y, this.tx, this.ty) < 115) arena.kill(f, { cause: 'presse' });
+      if (floorDist(f.x, f.y, this.tx, this.ty) < 95) arena.kill(f, { cause: 'presse' });
     }
   }
 }
@@ -300,7 +313,7 @@ export class Hazards {
     this.more = new Traps(scene, stage);
     const lever = this.traps.leverPos;
     this.usables = [
-      { ...lever, h: 0, verb: 'tiré le levier des trappes', use: (pid, a) => this.traps.pull(pid, a) },
+      { ...lever, h: 0, verb: 'levier', use: (pid, a) => this.traps.pull(pid, a) },
       ...this.more.usables,
     ];
   }
@@ -328,10 +341,10 @@ export class Hazards {
 
   /**
    * « Agir » près d'un levier, du gong ou d'un bouton. null : rien à portée ;
-   * '' : à portée mais pas prêt ; sinon ce qui a été fait (pour le commentateur).
+   * '' : à portée mais pas prêt ; sinon le mécanisme actionné (pour le commentateur).
    */
-  interact(f: Fighter, arena: Arena, ghost: boolean): string | null {
-    let near: string | null = null;
+  interact(f: Fighter, arena: Arena, ghost: boolean): UseId | '' | null {
+    let near: '' | null = null;
     for (const u of this.usables) {
       if (floorDist(f.x, f.y, u.x, u.y) > 80) continue;
       if (!ghost && Math.abs(Math.max(0, groundAt(f.x, f.y).h) - u.h) > 30) continue;
@@ -339,6 +352,12 @@ export class Hazards {
       near = '';
     }
     return near;
+  }
+
+  /** Un danger mortel tout près de ce point ? (les personnages prennent peur) */
+  threat(x: number, y: number): boolean {
+    return this.crusher.threatens(x, y) || this.saws.some((s) => s.active && Math.abs(s.y - y) < 70 && Math.abs(s.x - x) < 210)
+      || (this.traps.phase === 'warn' && TRAPS.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1));
   }
 
   /** Le joueur qui a déclenché le piège responsable de cette mort, s'il y en a un. */

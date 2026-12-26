@@ -108,6 +108,17 @@ export class Hud {
     }
   }
 
+  /** Une mort : lignes de vitesse autour de l'écran, façon case de manga. Brèves et douces (pas de flash). */
+  impact(): void {
+    const g = this.scene.add.graphics().setDepth(80).setAlpha(0.55), cx = VIEW_W / 2, cy = VIEW_H / 2;
+    g.fillStyle(0xfff6e8);
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * Math.PI * 2 + Math.random() * 0.1, w = 0.006 + Math.random() * 0.014, r = 440 + Math.random() * 170;
+      g.fillTriangle(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.62, cx + Math.cos(a - w) * 900, cy + Math.sin(a - w) * 900, cx + Math.cos(a + w) * 900, cy + Math.sin(a + w) * 900);
+    }
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
+  }
+
   announce(text: string): void {
     this.banner.setText(text).setVisible(true).setScale(0.6);
     this.scene.tweens.add({ targets: this.banner, scale: 1, duration: 220, ease: 'Back.easeOut' });
@@ -157,7 +168,7 @@ export class Hud {
         const sc = this.scene;
         c = {
           bg: sc.add.graphics().setDepth(100),
-          head: sc.add.image(0, 0, rigKey(f, 'head-calm')).setDepth(101).setScale(0.19),
+          head: sc.add.image(0, 0, rigKey(f, 'portrait-calm')).setDepth(101).setScale(0.19),
           name: sc.add.text(0, 0, f.name, { fontFamily: FB, fontSize: '13px', fontStyle: 'bold', color: PLAYER_COLORS[f.color] }).setDepth(101).setStroke('#141a3a', 3),
           dmg: sc.add.text(0, 0, '0%', { fontFamily: FD, fontSize: '24px', color: '#fff6e8' }).setDepth(101).setStroke('#141a3a', 5).setOrigin(0, 0.5),
           kills: sc.add.text(0, 0, '', { fontFamily: FB, fontSize: '13px', fontStyle: 'bold', color: '#ffd166' }).setDepth(101).setOrigin(1, 0),
@@ -181,8 +192,8 @@ export class Hud {
         .lineStyle(2, col, out ? 0.35 : 0.9).strokeRoundedRect(x, y, w, h, 12);
       if (f.stun > 0 && !out) c.bg.lineStyle(3, 0xffd166, 0.9).strokeRoundedRect(x, y, w, h, 12);
 
-      const mood = f.state === 'alive' ? (f.stun > 0 || f.heldBy || f.burn > 0 ? 'head-hurt' : d > 100 ? 'head-angry' : 'head-calm') : 'head-hurt';
-      const hk = rigKey(f, mood as 'head-calm');
+      const mood = f.state === 'alive' ? (f.stun > 0 || f.heldBy || f.burn > 0 ? 'portrait-hurt' : d > 100 ? 'portrait-angry' : 'portrait-calm') : 'portrait-hurt';
+      const hk = rigKey(f, mood as 'portrait-calm');
       if (c.head.texture.key !== hk && this.scene.textures.exists(hk)) c.head.setTexture(hk);
       c.head.setPosition(x + 30, y + h / 2 + 4).setAlpha(out ? 0.45 : 1);
       if (out) c.head.setTint(0x8fa0d0); else if (f.burn > 0) c.head.setTint(0xff9a6a); else c.head.clearTint();

@@ -69,8 +69,22 @@ function torso(): string {
     el('polygon', { points: '6,-88 25,-88 33,-34 9,-34', fill: 'url(#haori)', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' });
 }
 
-type Mood = 'calm' | 'angry' | 'happy' | 'dead' | 'hurt';
-function face(cx: number, cy: number, r: number, mood: Mood, iris: string): string {
+type Mood = 'calm' | 'angry' | 'happy' | 'dead' | 'hurt' | 'blink' | 'scared' | 'laugh' | 'dizzy';
+
+/** Iris et pupilles seuls : une pièce à part dans le jeu, pour que le regard bouge. */
+function irises(cx: number, cy: number, r: number, iris: string, k = 0.78): string {
+  let s = '';
+  const ey = cy + r * 0.08, rx = r * 0.15, ry = r * 0.22;
+  for (const x of [cx + r * 0.02, cx + r * 0.5]) {
+    s += el('ellipse', { cx: x + 1, cy: ey + 1, rx: rx * k, ry: ry * (k + 0.04), fill: iris });
+    s += el('ellipse', { cx: x + 1, cy: ey + 2, rx: rx * k * 0.52, ry: ry * k * 0.58, fill: INK });
+    s += el('circle', { cx: x - rx * 0.25, cy: ey - ry * 0.32, r: rx * 0.32, fill: '#fff' });
+  }
+  return s;
+}
+
+/** split : sans les iris (dessinés à part). */
+function face(cx: number, cy: number, r: number, mood: Mood, iris: string, split = false): string {
   let s = '';
   const ex = [cx + r * 0.02, cx + r * 0.5];
   const ey = cy + r * 0.08, rx = r * 0.15, ry = r * 0.22;
@@ -87,18 +101,38 @@ function face(cx: number, cy: number, r: number, mood: Mood, iris: string): stri
     s += el('path', { d: `M ${f1(cx - r * 0.7)} ${f1(cy - r * 0.35)} q -6 9 0 12 q 6 -3 0 -12 z`, fill: '#9fe0ff', stroke: INK, 'stroke-width': 1.5 });
     return s;
   }
+  if (mood === 'dizzy') {
+    // yeux en spirale, bouche molle
+    for (const x of ex) {
+      let d = `M ${f1(x)} ${f1(ey)}`;
+      for (let i = 1; i <= 16; i++) { const a = i * 0.8, q = i * 0.42; d += ` L ${f1(x + Math.cos(a) * q)} ${f1(ey + Math.sin(a) * q)}`; }
+      s += el('ellipse', { cx: x, cy: ey, rx: rx * 1.35, ry: ry * 1.1, fill: '#fff', stroke: INK, 'stroke-width': 2 }) + el('path', { d, fill: 'none', stroke: INK, 'stroke-width': 1.7 });
+    }
+    return s + el('path', { d: `M ${f1(cx + r * 0.04)} ${f1(cy + r * 0.56)} q 4 -5 8 0 t 8 0 t 6 0`, fill: 'none', stroke: INK, 'stroke-width': 2.5, 'stroke-linecap': 'round' });
+  }
+  const closed = mood === 'blink' || mood === 'laugh';
+  const wide = mood === 'scared' ? 1.2 : 1;
   for (const x of ex) {
-    s += el('ellipse', { cx: x, cy: ey, rx, ry, fill: '#fff', stroke: INK, 'stroke-width': 2 });
-    s += el('ellipse', { cx: x + 1, cy: ey + 1, rx: rx * 0.78, ry: ry * 0.82, fill: iris });
-    s += el('ellipse', { cx: x + 1, cy: ey + 2, rx: rx * 0.4, ry: ry * 0.45, fill: INK });
-    s += el('circle', { cx: x - rx * 0.35, cy: ey - ry * 0.4, r: rx * 0.32, fill: '#fff' });
+    if (closed) {
+      const q = mood === 'laugh' ? -9 : 5;
+      s += el('path', { d: `M ${f1(x - 6)} ${f1(ey + 2)} q 6 ${q} 12 0`, fill: 'none', stroke: INK, 'stroke-width': 3, 'stroke-linecap': 'round' });
+    } else s += el('ellipse', { cx: x, cy: ey, rx: rx * wide, ry: ry * wide, fill: '#fff', stroke: INK, 'stroke-width': 2 });
+  }
+  if (!closed && !split) s += irises(cx, cy, r, iris);
+  if (mood === 'laugh') s += el('path', { d: `M ${f1(cx + r * 0.02)} ${f1(cy + r * 0.44)} q 11 3 22 0 q -2 16 -11 16 q -9 0 -11 -16 z`, fill: '#7a0016', stroke: INK, 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  if (mood === 'scared') {
+    s += el('ellipse', { cx: cx + r * 0.3, cy: cy + r * 0.6, rx: 6, ry: 5, fill: '#7a0016', stroke: INK, 'stroke-width': 2 });
+    s += el('path', { d: `M ${f1(ex[0] - 7)} ${f1(ey - ry - 5)} l 11 -4 M ${f1(ex[1] + 7)} ${f1(ey - ry - 5)} l -11 -4`, stroke: INK, 'stroke-width': 2.8, 'stroke-linecap': 'round' });
+    s += el('path', { d: `M ${f1(cx - r * 0.7)} ${f1(cy - r * 0.2)} q -6 9 0 12 q 6 -3 0 -12 z`, fill: '#9fe0ff', stroke: INK, 'stroke-width': 1.5 });
+    return s;
   }
   if (mood === 'angry') {
     s += el('path', { d: `M ${f1(ex[0] - 8)} ${f1(ey - ry - 8)} L ${f1(ex[0] + 8)} ${f1(ey - ry - 2)} M ${f1(ex[1] - 8)} ${f1(ey - ry - 2)} L ${f1(ex[1] + 8)} ${f1(ey - ry - 8)}`, stroke: INK, 'stroke-width': 3.2, 'stroke-linecap': 'round' });
-    s += el('path', { d: `M ${f1(cx + r * 0.08)} ${f1(cy + r * 0.55)} q 9 -8 18 0 q -9 10 -18 0 z`, fill: '#7a0016', stroke: INK, 'stroke-width': 2 });
+    s += el('path', { d: `M ${f1(cx + r * 0.08)} ${f1(cy + r * 0.5)} l 18 -2 l -2 10 q -7 4 -14 1 z`, fill: '#7a0016', stroke: INK, 'stroke-width': 2, 'stroke-linejoin': 'round' });
+    s += el('path', { d: `M ${f1(cx + r * 0.08 + 2)} ${f1(cy + r * 0.5 + 1)} l 14 -1.6 l -0.6 3.4 l -13 1 z`, fill: '#fff' });
   } else if (mood === 'happy') {
     s += el('path', { d: `M ${f1(cx + r * 0.08)} ${f1(cy + r * 0.5)} q 9 12 18 0 z`, fill: '#7a0016', stroke: INK, 'stroke-width': 2 });
-  } else {
+  } else if (mood !== 'laugh') {
     s += el('path', { d: `M ${f1(cx + r * 0.12)} ${f1(cy + r * 0.52)} q 7 6 14 0`, fill: 'none', stroke: INK, 'stroke-width': 2.5, 'stroke-linecap': 'round' });
   }
   s += el('ellipse', { cx: ex[0] - r * 0.14, cy: ey + r * 0.34, rx: 6, ry: 3.2, fill: '#ff7aa8', opacity: 0.7 });
@@ -128,7 +162,14 @@ function hairFront(cx: number, cy: number, r: number): string {
   return el('path', { d: `M ${f1(cx - r * 1.02)} ${f1(cy - r * 0.34)} a ${f1(r * 1.02)} ${f1(r * 1.02)} 0 0 1 ${f1(2.04 * r)} 0 l -5 6 l -6 -6 l -6 8 l -7 -8 l -6 8 l -7 -8 l -5 7 l -6 -7 z`, fill: '#1c1a2b', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' });
 }
 
-function accessory(kind: AccessoryId, cx: number, cy: number, r: number): string {
+/** Pans du bandeau, derrière la tête : ils flottent avec les cheveux. */
+function hachimakiTails(cx: number, cy: number, r: number): string {
+  const y = cy - r * 0.5;
+  return el('path', { d: `M ${f1(cx - r * 0.9)} ${f1(y + 4)} q -16 4 -26 18 l 8 2 q 6 -10 18 -12 M ${f1(cx - r * 0.9)} ${f1(y + 4)} q -18 -2 -30 8 l 6 5 q 10 -7 24 -5`, fill: CREAM, stroke: INK, 'stroke-width': 2 });
+}
+
+/** split : sans les pans du bandeau (dessinés avec les cheveux). */
+function accessory(kind: AccessoryId, cx: number, cy: number, r: number, split = false): string {
   const side = (inner: string, rot: number, dy = -0.25) => g(inner, `translate(${f1(cx - r * 0.78)} ${f1(cy + r * dy)}) rotate(${rot})`);
   switch (kind) {
     case 'kitsune':
@@ -152,7 +193,7 @@ function accessory(kind: AccessoryId, cx: number, cy: number, r: number): string
       const y = cy - r * 0.5;
       return el('path', { d: `M ${f1(cx - r * 0.98)} ${f1(y)} q ${f1(r)} -6 ${f1(2 * r * 0.99)} 0 l 0 9 q ${f1(-r)} -6 ${f1(-2 * r * 0.99)} 0 z`, fill: CREAM, stroke: INK, 'stroke-width': 2 }) +
         el('circle', { cx: cx + r * 0.55, cy: y + 2, r: 4.5, fill: RED }) +
-        el('path', { d: `M ${f1(cx - r * 0.9)} ${f1(y + 4)} q -16 4 -26 18 l 8 2 q 6 -10 18 -12 M ${f1(cx - r * 0.9)} ${f1(y + 4)} q -18 -2 -30 8 l 6 5 q 10 -7 24 -5`, fill: CREAM, stroke: INK, 'stroke-width': 2 });
+        (split ? '' : hachimakiTails(cx, cy, r));
     }
     case 'sugegasa': {
       const y = cy - r * 0.55;
@@ -197,6 +238,8 @@ export interface CharacterOptions {
   color: number;
   acc: AccessoryId;
   pose?: Pose;
+  /** Remplace l'expression de la pose (clignement, rire…). */
+  mood?: 'blink' | 'laugh' | 'scared' | 'dizzy' | 'hurt';
   /** Largeur en pixels de l'image produite (la hauteur suit). */
   width?: number;
 }
@@ -204,9 +247,9 @@ export interface CharacterOptions {
 /** Cadre commun à toutes les poses, centré sur les pieds (0, 0) pour pouvoir retourner le dessin. */
 export const CHAR_VIEWBOX = { x: -100, y: -200, w: 200, h: 216 };
 
-export function characterSvg({ color, acc, pose = 'idle', width = 180 }: CharacterOptions): string {
+export function characterSvg({ color, acc, pose = 'idle', width = 180, mood: forced }: CharacterOptions): string {
   const tip = PLAYER_COLORS[color] ?? PLAYER_COLORS[0];
-  const mood: Mood = pose === 'idle' ? 'calm' : pose === 'jump' ? 'happy' : 'angry';
+  const mood: Mood = forced ?? (pose === 'idle' ? 'calm' : pose === 'jump' ? 'happy' : 'angry');
   const [backA, frontA] = ({ idle: [14, -12], punch: [48, -88], dash: [70, 58], jump: [128, -128] } as const)[pose];
   let head = hairBack(HEAD_CX, HEAD_CY, HEAD_R, tip);
   head += el('circle', { cx: HEAD_CX, cy: HEAD_CY, r: HEAD_R, fill: SKIN, stroke: INK, 'stroke-width': 2.5 });
@@ -258,22 +301,29 @@ export function partDataUrl(part: Part, color: number, acc: AccessoryId): string
 /* ------------------------------------------------------------ squelette animé (jeu) */
 
 /** Pièces du personnage articulé : chacune tourne autour de son pivot. */
-export type RigPiece = 'head-calm' | 'head-angry' | 'head-happy' | 'head-hurt' | 'torso' | 'armB' | 'armF' | 'fist' | 'legB' | 'legF';
-export const RIG_PIECES: RigPiece[] = ['head-calm', 'head-angry', 'head-happy', 'head-hurt', 'torso', 'armB', 'armF', 'fist', 'legB', 'legF'];
+export const RIG_MOODS = ['calm', 'angry', 'happy', 'hurt', 'blink', 'scared', 'laugh', 'dizzy'] as const;
+export type RigMood = (typeof RIG_MOODS)[number];
+/** portrait-* : tête complète pour le bandeau des joueurs. Les autres se superposent dans le jeu. */
+export type RigPiece = `head-${RigMood}` | 'portrait-calm' | 'portrait-angry' | 'portrait-hurt' | 'hair' | 'eyes' | 'wounds' | 'coat'
+  | 'torso' | 'armB' | 'armF' | 'fist' | 'legB' | 'legF';
+export const RIG_PIECES: RigPiece[] = [...RIG_MOODS.map((m) => `head-${m}` as const), 'portrait-calm', 'portrait-angry', 'portrait-hurt',
+  'hair', 'eyes', 'wounds', 'coat', 'torso', 'armB', 'armF', 'fist', 'legB', 'legF'];
 /** Points d'attache dans le repère du personnage (pieds en 0, 0). */
 export const RIG = { hipY: -40, hipB: -7, hipF: 8, shoulderB: [-15, -84], shoulderF: [13, -84], neck: [0, -90], armLen: 46 } as const;
 /** Pixels de texture par unité de dessin (plus net quand la caméra zoome). */
 export const RIG_RES = 2;
 
-const RIG_VB: Record<'head' | 'torso' | 'arm' | 'leg', [number, number, number, number]> = {
+const RIG_VB: Record<'head' | 'hair' | 'coat' | 'torso' | 'arm' | 'leg', [number, number, number, number]> = {
   head: [-64, -74, 128, 118],   // centre de la tête en (0, 0), pivot au cou (-4, 30)
+  hair: [-64, -74, 128, 118],   // même cadre, pivot à l'arrière du crâne
+  coat: [-50, -4, 100, 76],     // pan arrière du haori, pivot aux épaules (0, 0)
   torso: [-36, -92, 72, 62],    // pivot à la taille (0, -40)
   arm: [-34, -6, 68, 80],       // pivot à l'épaule (0, 0) ; large pour l'éventail et la lanterne
   leg: [-19, -4, 38, 50],       // pivot à la hanche (0, 0)
 };
-const PIVOT = { head: [-4, 30], torso: [0, -40], arm: [0, 0], leg: [0, 0] } as const;
+const PIVOT = { head: [-4, 30], hair: [-4, 6], coat: [0, 0], torso: [0, -40], arm: [0, 0], leg: [0, 0] } as const;
 
-const kindOf = (p: RigPiece) => (p.startsWith('head') ? 'head' : p === 'torso' ? 'torso' : p.startsWith('leg') ? 'leg' : 'arm');
+const kindOf = (p: RigPiece) => (/^(head|portrait|eyes|wounds)/.test(p) ? 'head' : p === 'hair' ? 'hair' : p === 'coat' ? 'coat' : p === 'torso' ? 'torso' : p.startsWith('leg') ? 'leg' : 'arm');
 
 /** Origine (0..1) de la texture d'une pièce, pour que Phaser la fasse tourner autour du pivot. */
 export function rigOrigin(p: RigPiece): [number, number] {
@@ -293,9 +343,25 @@ export function rigPieceDataUrl(piece: RigPiece, color: number, acc: AccessoryId
   const k = kindOf(piece), vb = RIG_VB[k];
   let body = '';
   if (k === 'head') {
-    const mood = piece.slice(5) as Mood;
-    body = hairBack(0, 0, HEAD_R, tip) + el('circle', { cx: 0, cy: 0, r: HEAD_R, fill: SKIN, stroke: INK, 'stroke-width': 2.5 }) +
-      face(0, 0, HEAD_R, mood, IRIS[color] ?? IRIS[0]) + hairFront(0, 0, HEAD_R) + accessory(acc, 0, 0, HEAD_R);
+    const iris = IRIS[color] ?? IRIS[0];
+    if (piece === 'eyes') body = irises(0, 0, HEAD_R, iris, 0.66);
+    else if (piece === 'wounds') {
+      // bleu à la pommette, griffures et pansement : apparaissent avec les dégâts
+      body = el('ellipse', { cx: 21, cy: 13, rx: 6, ry: 4, fill: '#8a3a8f', opacity: 0.55 }) +
+        el('path', { d: 'M -18 4 l 9 7 M -20 9 l 9 7 M -14 0 l 8 6', stroke: '#c2001f', 'stroke-width': 1.8, 'stroke-linecap': 'round' }) +
+        g(el('rect', { x: -8, y: -3.5, width: 16, height: 7, rx: 3, fill: '#f3cfa0', stroke: INK, 'stroke-width': 1.5 }) + el('rect', { x: -2.5, y: -3, width: 5, height: 6, fill: '#e0ad74' }), 'translate(-14 19) rotate(24)') +
+        el('path', { d: 'M 12 21 q 1 5 0 8', stroke: '#c2001f', 'stroke-width': 2.4, 'stroke-linecap': 'round' });
+    } else {
+      const full = piece.startsWith('portrait'), mood = piece.split('-')[1] as Mood;
+      body = (full ? hairBack(0, 0, HEAD_R, tip) : '') + el('circle', { cx: 0, cy: 0, r: HEAD_R, fill: SKIN, stroke: INK, 'stroke-width': 2.5 }) +
+        face(0, 0, HEAD_R, mood, iris, !full) + hairFront(0, 0, HEAD_R) + accessory(acc, 0, 0, HEAD_R, !full);
+    }
+  } else if (k === 'hair') {
+    body = (acc === 'hachimaki' ? hachimakiTails(0, 0, HEAD_R) : '') + hairBack(0, 0, HEAD_R, tip);
+  } else if (k === 'coat') {
+    const pts = '-22,0 22,0 34,52 22,60 10,53 -2,63 -14,55 -26,65 -40,54';
+    body = el('polygon', { points: pts, fill: 'url(#haori)', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }) +
+      el('polygon', { points: pts, fill: '#000', opacity: 0.3 });
   } else if (k === 'torso') {
     body = torso();
   } else if (k === 'leg') {

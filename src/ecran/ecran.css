@@ -84,7 +84,7 @@
 }
 .rank.first { width: 160px; transform: translateY(-8px); box-shadow: 0 0 0 4px rgba(255, 179, 71, 0.35); }
 .rank-n { font-size: 26px; color: var(--gold); line-height: 1; }
-.rank img.dead { filter: grayscale(0.85) brightness(0.7); }
+.rank img.live-dead { filter: grayscale(0.85) brightness(0.7); }
 .rank-name { font-weight: 700; font-size: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank-cause { font-size: 13px; color: var(--cream-dim); min-height: 2.4em; }
 .rank-kills { font-size: 15px; font-weight: 700; color: var(--cream); }
@@ -115,3 +115,13 @@
 .volume-panel .voice-tip { margin: 6px 0 0; font-size: 12px; line-height: 1.35; color: #ffd9b0; max-width: 260px; }
 .volume-panel .voice-pick button { width: auto; height: auto; min-height: 0; aspect-ratio: auto; border-radius: 8px; padding: 5px 10px; font-size: 13px; line-height: 1.2; text-align: left; }
 .volume-panel .voice-pick { grid-template-columns: 84px 1fr; }
+
+/* personnages vivants (salon et résultats) */
+.live { transform-origin: 50% 93%; }
+.live-lobby { animation: breathe 2.4s ease-in-out infinite; }
+.live-winner { animation: victory 0.98s ease-in-out infinite; }
+.live-lobby.pose-jump { animation: hop 0.42s ease-out; }
+@keyframes breathe { 50% { transform: scale(1.025, 0.97); } }
+@keyframes hop { 0% { transform: scale(1.1, 0.86); } 45% { transform: translateY(-16%) scale(0.95, 1.06); } 90% { transform: scale(1.07, 0.92); } }
+@keyframes victory { 0%, 100% { transform: rotate(-4deg); } 22% { transform: translateY(-14%) scale(0.95, 1.07); } 45% { transform: scale(1.08, 0.9) rotate(4deg); } }
+@media (prefers-reduced-motion: reduce) { .live { animation: none !important; } }

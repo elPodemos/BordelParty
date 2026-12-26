@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import type { HostSnapshot } from '../shared/net/host';
 import { MAX_PLAYERS, PLAYER_COLORS } from '../shared/protocol';
-import { characterDataUrl } from '../shared/art/character';
+import { LiveCharacter } from './LiveCharacter';
 import { Backdrop } from './Backdrop';
 
 export function Lobby({ snap }: { snap: HostSnapshot }) {
@@ -51,7 +51,7 @@ export function Lobby({ snap }: { snap: HostSnapshot }) {
                 style={p ? { borderColor: PLAYER_COLORS[p.color] } : undefined}>
                 {p ? (
                   <>
-                    <img className="slot-char" src={characterDataUrl({ color: p.color, acc: p.acc, width: 150 })} alt="" />
+                    <LiveCharacter className="slot-char" color={p.color} acc={p.acc} width={150} />
                     <div className="slot-name">
                       {p.pid === snap.hostPid && <span className="crown" title="Hôte" aria-label="Hôte">♛</span>}
                       {p.name}
@@ -73,7 +73,7 @@ export function Lobby({ snap }: { snap: HostSnapshot }) {
       </div>
       <p className="credits">
         Musiques : « Hot Springs Town » par Kistol (CC0) · « Taiko drums » par jobro (CC-BY 3.0) ·
-        « Blackmoor Ninjas » par Matthew Pablo (CC-BY 3.0) — OpenGameArt.org
+        « Blackmoor Ninjas » par Matthew Pablo (CC-BY 3.0) — OpenGameArt.org · Voix : Supertonic 3 (Supertone)
       </p>
     </div>
   );

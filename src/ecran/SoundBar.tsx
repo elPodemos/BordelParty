@@ -1,7 +1,7 @@
 // Le son ne peut démarrer qu'après un clic (règle des navigateurs) : ce bouton le rappelle.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { audio } from './audio/engine';
-import { voice } from './audio/voice';
+import { SPEAKERS, type Speaker, voice } from './audio/voice';
 import { quality } from './game/lighting';
 
 const snapAudio = () => `${audio.unlocked}|${audio.muted}|${JSON.stringify(audio.vol)}`;
@@ -12,7 +12,7 @@ const SLIDERS = [
   { k: 'sfx', label: 'Bruitages' },
   { k: 'voice', label: 'Voix' },
 ] as const;
-const snapVoice = () => `${voice.enabled}|${voice.voiceName}|${voice.voices.length}`;
+const snapVoice = () => `${voice.enabled}|${voice.speaker}`;
 
 export function SoundBar() {
   useSyncExternalStore(audio.subscribe, snapAudio);
@@ -55,28 +55,23 @@ export function SoundBar() {
               <span className="vol-n">{Math.round(audio.vol[k] * 100)}</span>
             </label>
           ))}
-          {voice.voices.length > 0 && (
             <label className="voice-pick">
               <span>Commentateur</span>
-              <select value={voice.voiceName} onChange={(e) => voice.choose(e.target.value)}>
-                {voice.voices.map((v) => <option key={v.name} value={v.name}>{v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')}</option>)}
+              <select value={voice.speaker} onChange={(e) => voice.choose(e.target.value as Speaker)}>
+                {SPEAKERS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
             </label>
-          )}
           <label className="voice-pick">
             <span>Effets</span>
             <button type="button" onClick={() => { quality.set(!high); setHigh(!high); }}>
               {high ? 'Élevés (lueurs, contours)' : 'Légers (PC lent)'}
             </button>
           </label>
-          {!voice.natural && <p className="voice-tip">Astuce : ouvrez le jeu dans Microsoft Edge pour une voix bien plus naturelle (gratuite).</p>}
         </div>
       )}
-      {voice.available && (
-        <button type="button" className={voice.enabled ? '' : 'off'} aria-pressed={voice.enabled} onClick={() => voice.toggle()} title="Touche V">
-          Voix {voice.enabled ? 'active' : 'coupée'}
-        </button>
-      )}
+      <button type="button" className={voice.enabled ? '' : 'off'} aria-pressed={voice.enabled} onClick={() => voice.toggle()} title="Touche V">
+        Voix {voice.enabled ? 'active' : 'coupée'}
+      </button>
     </div>
   );
 }

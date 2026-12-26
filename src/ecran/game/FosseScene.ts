@@ -15,11 +15,11 @@ import type { Fighter, KillInfo } from './fighter';
 import { Gore } from './gore';
 import { Hazards } from './hazards';
 import { Hud, type HudScene } from './hud';
-import { NOBODY, SUDDEN, deathLine, winLine } from './lines';
+import { type Line, type LineKind, deathLine, line, streakLine, winLine } from './lines';
 import { ArenaEvents } from './events';
 import { Armory, type Combat, WEAPONS, type WeaponId, weaponTexture } from './weapons';
 import { audio, type Sfx } from '../audio/engine';
-import { voice } from '../audio/voice';
+import { type Cry, voice } from '../audio/voice';
 
 export { VIEW_W, VIEW_H };
 
@@ -33,6 +33,9 @@ const PUNCH_CD = 0.35;
 const ROUND_TIME = 180;
 const INTRO = 2.1;          // « 3, 2, 1 » puis « BASTON ! »
 const FALL_TIME = 0.9;
+const RESCUE_TIME = 0.32;   // temps pour se rattraper d'un saut en tombant
+const KB_GROW = 150;        // dégâts qui doublent la projection
+const END_SLOW = 1.1, END_SHOW = 2.6; // ralenti, puis danse du vainqueur
 const GHOST_DELAY = 1.0;
 const GHOST_CD = 1.4;
 const HOLD_Z = 78;
@@ -60,6 +63,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private arenaEvents!: ArenaEvents;
   private stage!: Stage;
   private lastBig = '';
+  private quietT = 0;       // temps sans coup ni mort : le commentateur s'impatiente
+  private said30 = false;
   private hazards!: Hazards;
   private hud!: Hud;
   private ready = false;
@@ -92,6 +97,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.sent = false;
     this.clock = 0;
     this.sudden = false;
+    this.quietT = 0;
+    this.said30 = false;
 
     // pour les tests automatiques, en développement seulement
     if (import.meta.env.DEV) (window as unknown as { __fosse?: FosseScene }).__fosse = this;
@@ -164,6 +171,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
   private spawnAll(players: HostPlayer[]): void {
     const n = players.length;
+    voice.prepare(players);
     players.forEach((p, i) => {
       const a = (i / Math.max(n, 1)) * Math.PI * 2 + Math.PI / 2;
       const r = n === 1 ? 0 : 1;
@@ -190,7 +198,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     return {
       pid: p.pid, name: p.name, color: p.color, acc: p.acc, state: 'alive',
       x, y, z: 0, vz: 0, kvx: 0, kvy: 0, facing: 1, prevB: 0,
-      dmg: 0, stun: 0, dashCd: 0, punchCd: 0, punchT: 0, walkT: 0, dashHit: new Set(), lastHit: null,
+      dmg: 0, stun: 0, dashCd: 0, punchCd: 0, punchT: 0, walkT: 0, dashHit: new Set(), airJump: true, lastKill: -99, streak: 0, lastHit: null,
       holding: null, heldBy: null, grabT: 0, escape: 0,
       fallT: 0, fallCause: 'chute', fallHole: false,
       deadT: 0, diedAt: 0, cause: null, kills: 0, ghostCd: 0, flash: 0,
@@ -207,7 +215,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     const raw = Math.min(deltaMs / 1000, 1 / 20);
     this.frameDt = raw;
-    let dt = this.endT >= 0 ? raw * 0.35 : raw;
+    let dt = this.endT > END_SHOW ? raw * 0.3 : raw;
 
     if (this.hitStop > 0) {
       this.hitStop -= raw;
@@ -225,7 +233,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
       if (big !== this.lastBig) {
         this.lastBig = big;
         if (t < INTRO) this.sfx('beep');
-        else { this.sfx('go'); voice.say('Baston !', true); }
+        else { this.sfx('go'); voice.say(line('baston').clips, true); }
       }
     } else this.hud.big(null);
     audio.music(this.sudden ? 'sudden' : fighting ? 'fight' : 'lobby');
@@ -234,6 +242,9 @@ export class FosseScene extends Phaser.Scene implements Combat {
       this.matchT += dt;
       if (!this.sudden && this.matchT >= ROUND_TIME) this.startSudden();
       this.hud.setTimer(ROUND_TIME - this.matchT, this.sudden);
+      if (!this.said30 && !this.sudden && this.matchT > ROUND_TIME - 30) { this.said30 = true; this.comment(line('trente')); }
+      this.quietT += dt;
+      if (this.quietT > 14 && this.order.length > 1 && voice.quiet) { this.quietT = -6; this.comment(line('calme')); }
     }
 
     if (dt > 0) {
@@ -280,7 +291,9 @@ export class FosseScene extends Phaser.Scene implements Combat {
   /** La caméra cadre les vivants : elle zoome quand ils sont proches, recule quand ils s'éparpillent. */
   private updateCamera(dt: number): void {
     const cam = this.cameras.main;
-    let pts = this.order.filter((f) => f.state === 'alive' || f.state === 'falling');
+    // fin de manche : gros plan sur le vainqueur
+    const winner = this.endT >= 0 ? this.order.find((f) => f.state === 'alive') : undefined;
+    let pts = winner ? [winner] : this.order.filter((f) => f.state === 'alive' || f.state === 'falling');
     if (!pts.length) pts = this.order;
     let x0 = CENTER.x, x1 = CENTER.x, y0 = CENTER.y, y1 = CENTER.y;
     if (pts.length) {
@@ -290,9 +303,10 @@ export class FosseScene extends Phaser.Scene implements Combat {
     const intro = this.introT < INTRO;
     const w = Math.max(x1 - x0 + 560, 900), h = Math.max(y1 - y0 + 360, 500);
     let zoom = Phaser.Math.Clamp(Math.min(VIEW_W / w, VIEW_H / h), this.fitZoom(), 1.1);
+    if (winner) zoom = 1.75;
     let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     if (intro && this.introT < 0.9) { zoom = this.fitZoom(); cx = WORLD_W / 2; cy = (WORLD_H + WORLD_TOP) / 2; } // vue d'ensemble au début
-    const k = 1 - Math.pow(0.08, dt);
+    const k = 1 - Math.pow(winner ? 0.03 : 0.08, dt);
     cam.setZoom(cam.zoom + (zoom - cam.zoom) * k);
     const mx = cam.midPoint.x, my = cam.midPoint.y;
     cam.centerOn(mx + (cx - mx) * k, my + (cy - my) * k);
@@ -302,7 +316,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.sudden = true;
     this.hazards.startSudden();
     this.hud.announce('MORT SUBITE');
-    this.comment(SUDDEN, true);
+    this.comment(line('subite'), true);
     this.sfx('sudden');
     this.shake(0.008, 400);
   }
@@ -313,14 +327,16 @@ export class FosseScene extends Phaser.Scene implements Combat {
       const alive = this.order.filter((f) => f.state === 'alive');
       const solo = this.order.length < 2;
       if (alive.length > (solo ? 0 : 1)) return;
-      this.endT = 1.4;
+      this.endT = END_SLOW + END_SHOW;
       const w = alive[0];
       if (w) {
-        this.comment(winLine(w.name), true);
+        w.burn = 0;
+        this.comment(winLine(w), true);
+        this.time.delayedCall(END_SLOW * 1000, () => this.cry(w, 'gagne', true));
         this.sfx('win');
         this.hud.announce(`${w.name} survit à La Fosse !`);
       } else {
-        this.comment(NOBODY, true);
+        this.comment(line('personne'), true);
         this.hud.announce('Personne ne survit');
       }
       return;
@@ -344,8 +360,9 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
   private step(f: Fighter, dt: number, fighting: boolean): void {
     const p = this.net.players.get(f.pid);
-    const inp = p && p.connected && fighting ? p.input : { x: 0, y: 0, b: 0 };
-    const tap = p && p.connected && fighting ? p.input.tap : 0;
+    const frozen = this.endT >= 0 && f.state === 'alive'; // le vainqueur danse, il ne court plus à sa perte
+    const inp = p && p.connected && fighting && !frozen ? p.input : { x: 0, y: 0, b: 0 };
+    const tap = p && p.connected && fighting && !frozen ? p.input.tap : 0;
     if (p) p.input.tap = 0;
     const pressed = (inp.b & ~f.prevB) | tap;
     f.prevB = inp.b;
@@ -360,7 +377,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     switch (f.state) {
       case 'alive': this.stepAlive(f, dt, inp, pressed); break;
-      case 'falling': this.stepFalling(f, dt); break;
+      case 'falling': this.stepFalling(f, dt, inp, pressed); break;
       case 'dead':
         f.deadT += dt;
         if (f.deadT >= GHOST_DELAY) this.becomeGhost(f);
@@ -409,7 +426,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
         f.vz = JUMP_SPEED; this.sfx('jump', f.x);
         f.rig.squash(-3.5);
         this.fx.dust(f.x, f.y - g0, 5, f.y);
-      }
+      } else if (pressed & BTN.jump && f.airJump && !f.holding) this.airJump(f, inp);
       if (pressed & BTN.punch) {
         if (f.holding) this.throwHeld(f, inp);
         else if (f.weapon) this.armory.trigger(f, this, inp);
@@ -421,6 +438,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
         else if (!this.armory.pickup(f, this)) this.tryGrab(f);
       }
     }
+    // étourdi en l'air, on peut quand même infléchir sa trajectoire
+    if (!control) { f.kvx += inp.x * 620 * dt; f.kvy += inp.y * 500 * dt; }
     this.armory.chainsaw(f, this, dt, control && !!(inp.b & BTN.punch));
     if (f.holding) {
       f.grabT += dt;
@@ -466,6 +485,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
         f.vz = 0;
       }
     } else f.z = g.h; // escaliers : on suit la pente
+    if (f.z === g.h) f.airJump = true;
 
     const kind = g.region?.kind;
     if (g.h === -Infinity && f.z <= 0) this.startFall(f, 'chute', false);
@@ -477,11 +497,30 @@ export class FosseScene extends Phaser.Scene implements Combat {
       f.burn = Math.max(0, f.burn - dt);
       f.dmg += 9 * dt;
       if (Math.random() < dt * 30) this.flame(f);
-      if (f.dmg >= 160) this.kill(f, { cause: 'feu' });
+      if (f.dmg >= 170) this.kill(f, { cause: 'feu' });
     }
   }
 
-  private stepFalling(f: Fighter, dt: number): void {
+  /** Salto en plein vol : une fois par saut. Freine la projection, donc sauve souvent la mise. */
+  private airJump(f: Fighter, inp: { x: number; y: number }): void {
+    f.airJump = false;
+    f.vz = JUMP_SPEED * 0.92;
+    f.kvx = f.kvx * 0.35 + inp.x * 130; f.kvy = f.kvy * 0.35 + inp.y * 100;
+    f.rig.flip(f.facing);
+    this.sfx('jump', f.x);
+    this.fx.shock(f.x, f.y - f.z, 60);
+  }
+
+  private stepFalling(f: Fighter, dt: number, inp: { x: number; y: number }, pressed: number): void {
+    // juste au moment de tomber dans le vide ou l'eau, le double saut rattrape
+    if (pressed & BTN.jump && f.airJump && f.fallT < RESCUE_TIME && (f.fallCause === 'chute' || f.fallCause === 'noyade')) {
+      f.state = 'alive';
+      f.stun = 0;
+      f.z = Math.max(f.z, 2);
+      this.airJump(f, inp);
+      this.popText(f.x, f.y - 150, 'OUF !', '#06d6a0');
+      return;
+    }
     f.fallT += dt;
     if (f.fallHole) {
       f.kvx *= Math.pow(0.001, dt); f.kvy *= Math.pow(0.001, dt);
@@ -522,7 +561,10 @@ export class FosseScene extends Phaser.Scene implements Combat {
     const bob = moving && grounded ? Math.abs(Math.sin(f.walkT)) * 5 : 0;
     const lift = f.z + bob;
 
+    const near = this.nearest(f), nd = near ? floorDist(f.x, f.y, near.x, near.y) : Infinity;
+    const edge = grounded && !moving && !isFloor(f.x + f.facing * 34, f.y) && groundAt(f.x + f.facing * 34, f.y).h < f.z;
     const mode: RigInput['mode'] = ghost ? 'ghost'
+      : this.endT >= 0 && this.endT < END_SHOW && f.state === 'alive' && grounded ? 'win'
       : f.state === 'falling' ? 'falling'
       : f.heldBy ? 'held'
       : f.holding ? 'hold'
@@ -530,16 +572,19 @@ export class FosseScene extends Phaser.Scene implements Combat {
       : f.stun > 0 ? 'stun'
       : Math.hypot(f.kvx, f.kvy) > 500 ? 'dash'
       : !grounded ? 'air'
-      : moving ? 'walk' : 'idle';
+      : moving ? 'walk' : edge ? 'teeter' : 'idle';
     if (f.weapon) {
       const tex = weaponTexture(f.weapon);
       if (f.rig.weapon.texture.key !== tex) f.rig.weapon.setTexture(tex);
     }
     f.rig.update(dt, {
       mode, facing: f.facing, walkT: f.walkT, speed: (f.kvx + (moving ? (this.net.players.get(f.pid)?.input.x ?? 0) * SPEED : 0)) * f.facing, punchK: 1 - f.punchT / 0.22, vz: f.vz, clock: this.clock,
-      weapon: f.state === 'alive' ? f.weapon : null, revving: f.revving, burning: f.burn > 0,
+      weapon: f.state === 'alive' ? f.weapon : null, revving: f.revving, burning: f.burn > 0, dmg: ghost ? 0 : f.dmg,
+      look: near && nd < 700 ? { x: ((near.x - f.x) * f.facing) / 160, y: (near.y - near.z - f.y + f.z) / 140 } : null,
+      guard: nd < 190, fear: f.state === 'alive' && this.hazards.threat(f.x, f.y),
     });
-    f.rig.body.setY(-lift);
+    f.rig.body.setPosition(f.rig.ox, f.rig.oy - lift);
+    if (f.rig.taunted) { f.rig.taunted = false; if (Math.random() < 0.6) this.cry(f, 'nargue'); }
     // ruée ou projection : images rémanentes ; début de coup : arc « smear »
     const fastNow = f.state === 'alive' && Math.hypot(f.kvx, f.kvy) > 600;
     const tt = (this.trailT.get(f.pid) ?? 0) - dt;
@@ -575,6 +620,12 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     f.veil.clear();
     if (ghost) {
+      // le bas du corps s'effiloche en une traîne qui ondule
+      const hipY = -44 * SPRITE_SCALE - lift, col = PLAYER_COLOR_HEX[f.color] ?? 0xffffff;
+      for (let i = 0; i < 9; i++) {
+        const k = i / 8, wx = Math.sin(this.clock * 5 - k * 4) * 11 * k - f.facing * k * k * 20;
+        f.veil.fillStyle(i % 2 ? 0xdfe8ff : col, 0.75 * (1 - k * 0.7)).fillEllipse(wx, hipY + k * 44, 32 * (1 - k * 0.8), 15);
+      }
       // tenkan (bandeau triangulaire blanc des fantômes) et deux feux follets
       const hx = 4 * SPRITE_SCALE * (f.facing < 0 ? -1 : 1), hy = -120 * SPRITE_SCALE - lift;
       const top = hy - 31 * SPRITE_SCALE + 2;
@@ -688,16 +739,19 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (o.holding) this.release(o, false);
     o.dmg += dmg;
     const len = Math.hypot(dx, dy) || 1;
-    const kb = base * (1 + o.dmg / 70);
+    const kb = base * 0.8 * (1 + o.dmg / KB_GROW);
     o.kvx = (dx / len) * kb;
     o.kvy = (dy / len) * kb * 0.8;
-    o.vz = Math.max(o.vz, 160 + o.dmg * 1.2);
-    o.stun = 0.25 + o.dmg / 400;
+    o.vz = Math.max(o.vz, 160 + o.dmg * 1.1);
+    o.stun = 0.22 + Math.min(0.35, o.dmg / 500);
+    this.quietT = 0;
     o.flash = 0.08;
     o.lastHit = { pid: by.pid, t: this.clock };
     if (Math.abs(dx) > 0.2) o.facing = dx > 0 ? -1 : 1;
     this.fx.impact(o.x - (dx / len) * 14, o.y - o.z - 70, Math.min(1, (dmg / 12) * (base / 520)));
     o.rig.squash(3);
+    o.rig.jolt(Math.min(1.2, 0.3 + dmg / 16), true);
+    if (Math.random() < 0.7) this.cry(o, 'aie');
   }
 
   private tryGrab(f: Fighter): void {
@@ -716,6 +770,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     best.stun = 0;
     this.popText(f.x, f.y - 150, 'ガシッ', '#fff6e8');
     this.sfx('grab', f.x);
+    if (Math.random() < 0.6) this.cry(f, 'attrape'); else this.cry(best, 'tenu');
   }
 
   private throwHeld(f: Fighter, inp: { x: number; y: number }): void {
@@ -728,12 +783,13 @@ export class FosseScene extends Phaser.Scene implements Combat {
     o.x = f.x + dx * 24;
     o.y = f.y + dy * 10;
     o.z = f.z + HOLD_Z;
-    o.dmg += 12;
-    const kb = 900 * (1 + o.dmg / 90);
+    o.dmg += 10;
+    const kb = 700 * (1 + o.dmg / 150);
     o.kvx = dx * kb;
     o.kvy = dy * kb * 0.8;
     o.vz = 320;
-    o.stun = 0.6;
+    o.stun = 0.5;
+    this.quietT = 0;
     o.flash = 0.1;
     o.lastHit = { pid: f.pid, t: this.clock };
     f.punchT = 0.22;
@@ -741,6 +797,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.shake(0.005, 120);
     this.popText(f.x, f.y - 160, 'ブン', '#ffb347');
     this.sfx('throw', f.x);
+    this.cry(f, 'lance');
   }
 
   /** Lâche ce qu'on tient. escaped : la victime s'est libérée (petit saut, le porteur titube). */
@@ -766,7 +823,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (verb === null) return false;
     if (verb) {
       this.popText(f.x, f.y - f.z - 150, 'ガチャ', '#ffb347');
-      this.comment(ghost ? `Depuis l’au-delà, ${f.name} a ${verb}.` : `${f.name} a ${verb}. Attention à vous.`);
+      this.comment(line(verb));
     }
     return true;
   }
@@ -804,6 +861,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.net.setGhost(f.pid, true);
     this.popText(f.x, f.y - 140, 'おばけ', '#bfe6ff');
     this.sfx('ghost', f.x, 0.8);
+    this.cry(f, 'fantome');
   }
 
   /* ------------------------------------------------------------ Arena (utilisé par les pièges) */
@@ -819,7 +877,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     f.vz = hole ? -80 : Math.min(f.vz, 0);
     f.punchT = 0;
     this.popText(f.x, f.y - 140, 'ギャー', '#ff8c8c');
-    this.sfx('scream', f.x);
+    if (!this.cry(f, 'tombe', true)) this.sfx('scream', f.x);
     this.sfx('fall', f.x, 0.7);
   }
 
@@ -836,7 +894,13 @@ export class FosseScene extends Phaser.Scene implements Combat {
     }
     if (killer === f.pid) killer = null;
     const k = killer ? this.byPid.get(killer) : undefined;
-    if (k) k.kills++;
+    let streak = 0;
+    if (k) {
+      k.kills++;
+      k.streak = this.clock - k.lastKill < 6 ? k.streak + 1 : 1;
+      k.lastKill = this.clock;
+      streak = k.streak;
+    }
     if (f.weapon) this.setWeapon(f, null);
     f.revving = false;
     f.burn = 0;
@@ -848,7 +912,16 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.deaths.push(f);
     this.gibs(f, info);
     this.goreExtras(f, info.cause);
-    this.comment(deathLine(info.cause, f.name, k?.name ?? null));
+    this.quietT = 0;
+    this.hud.impact();
+    const left = this.order.filter((o) => o.state === 'alive' || o.state === 'falling').length;
+    const l = deathLine(info.cause, f, k ?? null);
+    this.hud.comment(l.text);
+    if (k && streak >= 2) { const s = streakLine(k, streak); voice.say(s.clips); this.popText(k.x, k.y - 170, streak >= 3 ? 'TRIPLÉ !' : 'DOUBLÉ !', '#ffd166'); }
+    else voice.say(l.clips);
+    // il n'y a de place que pour une annonce de plus : la plus importante
+    if (left === 2 && this.order.length > 2) { this.hud.announce('DUEL FINAL'); voice.say(line('duel').clips); }
+    else if (this.deaths.length === 1 && left > 2) voice.say(line('premier').clips);
   }
 
   /** Par-dessus chaque mort gore : jet de sang, flaque qui s'étale, éclaboussures sur l'écran si c'est tout près. */
@@ -1035,7 +1108,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
         piece('head', (Math.random() - 0.5) * 300, -80, 620, 90);
         piece('torso', (Math.random() - 0.5) * 200, 40, 300, 50);
         this.popText(x, y - z - 150, 'ボォォ', '#ff8c3a');
-        this.sfx('fire', x); this.sfx('scream', x, 0.8);
+        this.sfx('fire', x);
         break;
       }
       case 'ebouillante': {
@@ -1089,12 +1162,14 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (o.holding) this.release(o, false);
     o.dmg += dmg;
     const len = Math.hypot(dx, dy) || 1;
-    const kb = base * (1 + o.dmg / 70);
+    const kb = base * (1 + o.dmg / KB_GROW);
     o.kvx = (dx / len) * kb;
     o.kvy = (dy / len) * kb * 0.8;
     o.vz = Math.max(o.vz, vz);
     o.z = Math.max(o.z, groundAt(o.x, o.y).h + 1);
-    o.stun = Math.max(o.stun, 0.3 + o.dmg / 400);
+    o.stun = Math.max(o.stun, 0.28 + Math.min(0.35, o.dmg / 500));
+    o.rig.jolt(0.9, true);
+    this.cry(o, 'aie');
     o.flash = 0.1;
     if (by && by !== o.pid) o.lastHit = { pid: by, t: this.clock };
     if (Math.abs(dx) > 0.2) o.facing = dx > 0 ? -1 : 1;
@@ -1108,7 +1183,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
   ignite(f: Fighter, secs: number, by: string | null = null): void {
     if (f.state !== 'alive') return;
-    if (f.burn <= 0) { this.sfx('fire', f.x, 0.6); this.popText(f.x, f.y - f.z - 140, 'アチッ', '#ff8c3a'); }
+    if (f.burn <= 0) { this.sfx('fire', f.x, 0.6); this.popText(f.x, f.y - f.z - 140, 'アチッ', '#ff8c3a'); this.cry(f, 'brule', true); }
     f.burn = Math.max(f.burn, secs);
     if (by && by !== f.pid) f.lastHit = { pid: by, t: this.clock };
   }
@@ -1125,7 +1200,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private eventApi = {
     fighters: this.order as Iterable<Fighter>,
     announce: (t: string) => this.hud.announce(t),
-    say: (t: string) => voice.say(t, true),
+    say: (k: LineKind) => voice.say(line(k).clips),
     sfx: (n: Sfx, x?: number, v?: number) => this.sfx(n, x, v),
     shake: (i: number, ms?: number) => this.shake(i, ms),
     popText: (x: number, y: number, t: string, c?: string) => this.popText(x, y, t, c),
@@ -1140,7 +1215,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
         const k = 1 - d / (r * 1.2);
         o.dmg += Math.round(dmg * k);
         const dx = o.x - x || 1, dy = (o.y - y) / 0.62, len = Math.hypot(dx, dy) || 1;
-        const kb = base * k * (1 + o.dmg / 70);
+        const kb = base * k * (1 + o.dmg / KB_GROW);
         o.kvx = (dx / len) * kb; o.kvy = (dy / len) * kb * 0.8;
         o.vz = Math.max(o.vz, 260);
         o.stun = Math.max(o.stun, 0.4);
@@ -1155,15 +1230,35 @@ export class FosseScene extends Phaser.Scene implements Combat {
   }
 
   /** Commentaire écrit en bas à gauche, et lu à voix haute. */
-  private comment(text: string, urgent = false): void {
-    this.hud.comment(text);
-    voice.say(text, urgent);
+  private comment(l: Line, urgent = false): void {
+    this.hud.comment(l.text);
+    voice.say(l.clips, urgent);
+  }
+
+  /** Un personnage crie, avec la bouche qui bouge. */
+  private cry(f: Fighter, kind: Cry, force = false): boolean {
+    const cam = this.cameras.main;
+    const ok = voice.cry(f.color, kind, (f.x - cam.midPoint.x) / (VIEW_W / 2 / cam.zoom), force);
+    if (ok) f.rig.talk(0.7);
+    return ok;
+  }
+
+  /** L'adversaire vivant le plus proche (pour le regard et la garde). */
+  private nearest(f: Fighter): Fighter | null {
+    let best: Fighter | null = null, bd = Infinity;
+    for (const o of this.order) {
+      if (o === f || o.state !== 'alive' || o.heldBy === f) continue;
+      const d = floorDist(f.x, f.y, o.x, o.y);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
   }
 
   setWeapon(f: Fighter, w: WeaponId | null, ammo?: number): void {
     f.weapon = w;
     f.ammo = w ? ammo ?? WEAPONS[w].uses : 0;
     if (!w) f.revving = false;
+    else if (ammo === undefined) this.cry(f, 'arme');
     const label = !w ? null
       : w === 'tronco' ? `${WEAPONS[w].name} · ${Math.ceil(f.ammo)} s`
       : w === 'grenade' ? WEAPONS[w].name

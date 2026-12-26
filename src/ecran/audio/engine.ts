@@ -23,6 +23,8 @@ class AudioEngine {
   private master!: GainNode;
   private sfxBus!: GainNode;
   private musicBus!: GainNode;
+  private voiceBus!: GainNode;
+  private unlockFns: (() => void)[] = [];
   private duck!: GainNode;
   private noiseBuf!: AudioBuffer;
   private loops = new Map<LoopId, { gain: GainNode; osc: OscillatorNode[]; pan: StereoPannerNode | null }>();
@@ -46,6 +48,9 @@ class AudioEngine {
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private emit(): void { this.listeners.forEach((fn) => fn()); }
 
+  /** Appelé une fois, quand le son démarre. */
+  onUnlock(fn: () => void): void { this.unlockFns.push(fn); }
+
   /** À appeler depuis un clic ou un appui (exigence des navigateurs). */
   unlock(): void {
     if (!this.ctx) {
@@ -59,6 +64,7 @@ class AudioEngine {
       comp.threshold.value = -14; comp.ratio.value = 4;
       this.master.connect(comp).connect(ctx.destination);
       this.sfxBus = ctx.createGain(); this.sfxBus.gain.value = this.vol.sfx; this.sfxBus.connect(this.master);
+      this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = this.vol.voice * 1.5; this.voiceBus.connect(this.master);
       this.duck = ctx.createGain(); this.duck.connect(this.master);
       this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.vol.music * 0.5; this.musicBus.connect(this.duck);
       this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
@@ -70,6 +76,7 @@ class AudioEngine {
       this.unlocked = true;
       for (const m of ['lobby', 'fight', 'sudden'] as const) void this.load(m); // préchargement
       this.music(this.wanted);
+      this.unlockFns.forEach((fn) => fn());
       this.emit();
     }
   }
@@ -94,6 +101,7 @@ class AudioEngine {
     this.master.gain.setTargetAtTime(this.muted ? 0 : this.vol.master * 0.9, now, 0.05);
     this.musicBus.gain.setTargetAtTime(this.vol.music * 0.5, now, 0.05);
     this.sfxBus.gain.setTargetAtTime(this.vol.sfx, now, 0.05);
+    this.voiceBus.gain.setTargetAtTime(this.vol.voice * 1.5, now, 0.05);
   }
 
   /** Baisse la musique pendant que le commentateur parle. */
@@ -426,14 +434,61 @@ class AudioEngine {
     for (const l of this.loops.values()) if (this.ctx) l.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
   }
 
+  /* ------------------------------------------------------------ voix enregistrées */
+
+  /** Télécharge et décode, quelques fichiers à la fois pour ne pas gêner le jeu. */
+  async preload(files: string[]): Promise<void> {
+    if (!this.ctx) return;
+    const todo = [...files];
+    await Promise.all(Array.from({ length: 6 }, async () => { for (let f = todo.shift(); f; f = todo.shift()) await this.buffer(f); }));
+  }
+
+  /** Enchaîne des enregistrements sans trou. Renvoie de quoi couper court. */
+  speak(files: string[], onEnd: () => void): () => void {
+    let live = true;
+    const srcs: AudioBufferSourceNode[] = [];
+    void Promise.all(files.map((f) => this.buffer(f))).then((bufs) => {
+      if (!live || !this.ctx) return;
+      const ok = bufs.filter((b): b is AudioBuffer => !!b);
+      if (!ok.length) { onEnd(); return; }
+      let t = this.ctx.currentTime + 0.02;
+      for (const b of ok) {
+        const s = this.ctx.createBufferSource();
+        s.buffer = b;
+        s.connect(this.voiceBus);
+        s.start(t);
+        t += b.duration + 0.03;
+        srcs.push(s);
+      }
+      srcs[srcs.length - 1].onended = () => { if (live) onEnd(); };
+    });
+    return () => { live = false; for (const s of srcs) { try { s.stop(); } catch { /* déjà fini */ } } };
+  }
+
+  /** Un enregistrement court dans les bruitages. rate > 1 : plus aigu, plus « chibi ». */
+  clip(file: string, pan: number, vol: number, rate: number): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const asked = this.ctx.currentTime;
+    void this.buffer(file).then((b) => {
+      if (!b || !this.ctx || this.ctx.currentTime - asked > 0.4) return; // arrivé trop tard : tant pis
+      const s = this.ctx.createBufferSource();
+      s.buffer = b;
+      s.playbackRate.value = rate;
+      s.connect(this.out(pan * 0.7, vol));
+      s.start();
+    });
+  }
+
   /* ------------------------------------------------------------ musique */
 
-  private load(mode: Exclude<MusicMode, 'off'>): Promise<AudioBuffer | null> {
-    const url = import.meta.env.BASE_URL + TRACKS[mode].file;
+  private load(mode: Exclude<MusicMode, 'off'>): Promise<AudioBuffer | null> { return this.buffer(TRACKS[mode].file); }
+
+  private buffer(file: string): Promise<AudioBuffer | null> {
+    const url = import.meta.env.BASE_URL + file;
     let p = this.buffers.get(url);
     if (!p) {
       const ctx = this.ctx!;
-      p = fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).catch(() => null);
+      p = fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b)).catch(() => null);
       this.buffers.set(url, p);
     }
     return p;

@@ -22,6 +22,8 @@ export interface Fighter {
   stun: number;
   dashCd: number; punchCd: number; punchT: number; walkT: number;
   dashHit: Set<string>;
+  airJump: boolean;          // double saut encore disponible (sert aussi à se rattraper au bord du vide)
+  lastKill: number; streak: number;
   lastHit: { pid: string; t: number } | null;
 
   holding: Fighter | null;

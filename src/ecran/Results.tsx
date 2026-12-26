@@ -1,4 +1,4 @@
-import { characterDataUrl } from '../shared/art/character';
+import { LiveCharacter } from './LiveCharacter';
 import { CAUSE_LABELS, PLAYER_COLORS, type PlayerPublic, type RoundResult } from '../shared/protocol';
 
 interface Props { result: RoundResult; players: PlayerPublic[]; hostName: string | null }
@@ -23,7 +23,7 @@ export function Results({ result, players, hostName }: Props) {
           return (
             <li key={r.pid} className={`rank${first ? ' first' : ''}`} style={{ borderColor: PLAYER_COLORS[p.color] }}>
               <span className="rank-n display">{i + 1}</span>
-              <img src={characterDataUrl({ color: p.color, acc: p.acc, pose: first ? 'jump' : 'idle', width: 90 })} alt="" width={90} height={97} className={first ? '' : 'dead'} />
+              <LiveCharacter color={p.color} acc={p.acc} width={90} mode={first ? 'winner' : 'dead'} />
               <span className="rank-name" style={{ color: PLAYER_COLORS[p.color] }}>{p.name}</span>
               <span className="rank-cause">{r.cause ? CAUSE_LABELS[r.cause] : 'Toujours debout'}</span>
               <span className="rank-kills">{r.kills} kill{r.kills > 1 ? 's' : ''}</span>

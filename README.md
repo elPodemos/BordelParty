@@ -18,7 +18,8 @@ npm run dev
 
 Le navigateur bloque le son tant qu'on n'a pas cliqué : cliquez sur le bouton rouge en haut à droite de l'écran (ou appuyez sur une touche).
 Touche **M** : couper ou remettre le son. Touche **V** : couper ou remettre la voix du commentateur.
-Les bruitages sont générés par le navigateur. La voix est la synthèse vocale française du système : le jeu choisit la plus naturelle, et le menu **Volume** permet d'en changer. **Microsoft Edge** a de loin les meilleures voix (gratuites).
+Les bruitages sont générés par le navigateur. Le commentateur et les cris des personnages sont des voix neuronales **enregistrées à l'avance** (Supertonic 3) : elles sont identiques sur tous les PC. Le menu **Volume** permet de choisir la voix (homme ou femme).
+Le commentateur connaît environ 370 prénoms ([prenoms.json](src/ecran/audio/prenoms.json)) ; pour un pseudo inconnu, il annonce la couleur du joueur. Pour ajouter un pseudo ou une réplique : voir [outils/voix/generer.py](outils/voix/generer.py).
 Menu **Volume** → **Effets** : « Élevés » (lueurs, contours lumineux, couleurs vives) ou « Légers » pour les PC sans vraie carte graphique. Le changement s'applique à la manche suivante.
 
 ### Musiques (libres de droits)
@@ -32,6 +33,7 @@ Détails et liens dans [public/music/CREDITS.md](public/music/CREDITS.md).
 ## Commandes de La Fosse
 
 - **Joystick** : se déplacer. **Saut**, **Dash** (bouscule ceux qu'on traverse).
+- **Saut** une deuxième fois en l'air : salto. Il freine une projection et rattrape une chute dans le vide ou l'eau, si on appuie tout de suite.
 - **Coup** : frapper, ou utiliser l'arme en main (maintenir pour la tronçonneuse).
 - **Agir** : ramasser une arme, attraper un joueur puis le lancer, actionner un levier, le gong ou le bouton du stand de tir.
 - Toutes les 20 à 35 secondes, un événement secoue l'arène : vent divin, saké renversé (ça glisse), pleine lune (gravité faible), pluie de lanternes en feu, livraison d'armes.
@@ -40,7 +42,7 @@ Détails et liens dans [public/music/CREDITS.md](public/music/CREDITS.md).
 ## Les pièges du Sanctuaire
 
 - **Véranda** : la hache-pendule balaie la bande marquée ; le gong (ou le temps) lance la roue de feu.
-- **Cour** : scies sur rail, presse, trappes et leur levier, feux d'artifice (cercles d'alerte), parade du dragon de papier.
+- **Cour** : scies sur rail (grosse entaille si on est encore frais, mortelles au-delà de 35 %), presse, trappes et leur levier, feux d'artifice (cercles d'alerte), parade du dragon de papier.
 - **Allée des stands** : le mur de pics avance jusqu'au bout de l'allée (montez sur un stand ou fuyez dans la cour) ; le bouton « TIR » arrose la zone de bouchons.
 - **Rivière** : les carpes sautent sur ceux qui traînent sur les ponts ; le levier « PONTS » les fait s'effondrer quelques secondes.
 - **Bosquet** : des bambous tombent sur la bande qui clignote.

@@ -33,7 +33,7 @@ export class Lighting {
   /** Lumières fixes du décor (positions monde). */
   readonly statics: LightSource[] = [];
   /** Intensité de la nuit (0 : plein jour, 1 : noir complet). */
-  night = 0.66;
+  night = 0.52;
 
   constructor(hud: Phaser.Scene, private cam: Phaser.Cameras.Scene2D.Camera) {
     makeMask(hud);

@@ -11,7 +11,7 @@ export type WeaponId = 'batte' | 'poele' | 'tronco' | 'fusil' | 'grenade' | 'har
 export const WEAPONS: Record<WeaponId, { name: string; uses: number; weight: number }> = {
   batte: { name: 'Batte cloutée', uses: 8, weight: 3 },
   poele: { name: 'Poêle', uses: 10, weight: 3 },
-  tronco: { name: 'Tronçonneuse', uses: 5, weight: 1.4 },  // secondes d'essence
+  tronco: { name: 'Tronçonneuse', uses: 5, weight: 1.1 },  // secondes d'essence
   fusil: { name: 'Fusil à pompe', uses: 3, weight: 1.4 },
   grenade: { name: 'Grenade', uses: 1, weight: 2 },
   harpon: { name: 'Harpon', uses: 2, weight: 2 },
@@ -106,7 +106,8 @@ export class Armory {
   private grenades: Grenade[] = [];
   private spears: Spear[] = [];
   private spawnT = 5;
-  private sawTick = 0;
+  private sawTick = new Map<string, number>();
+  private grind = new Map<string, number>();  // temps passé sous une lame
 
   constructor(private scene: Phaser.Scene) {
     makeTextures(scene);
@@ -173,7 +174,7 @@ export class Armory {
   trigger(f: Fighter, c: Combat, aim: { x: number; y: number }): void {
     if (!f.weapon || f.weaponCd > 0) return;
     switch (f.weapon) {
-      case 'batte': this.melee(f, c, 16, 660, 74, 'heavy', 'ボコッ'); f.weaponCd = 0.45; break;
+      case 'batte': this.melee(f, c, 15, 620, 74, 'heavy', 'ボコッ'); f.weaponCd = 0.45; break;
       case 'poele': this.melee(f, c, 11, 470, 66, 'bonk', 'ゴーン'); f.weaponCd = 0.4; break;
       case 'fusil': this.shotgun(f, c); f.weaponCd = 0.7; break;
       case 'grenade': this.throwGrenade(f, c, aim); f.weaponCd = 0.4; break;
@@ -198,8 +199,11 @@ export class Armory {
     for (const o of c.fighters) {
       if (o === f || o.state !== 'alive' || o.heldBy) continue;
       if (floorDist(hx, hy, o.x, o.y) < reach && Math.abs(o.z - f.z) < 60) {
+        const was = o.stun;
         c.hit(o, f, f.facing, Phaser.Math.Clamp((o.y - f.y) / 60, -0.6, 0.6), dmg, base);
-        if (f.weapon === 'poele') { o.stun = Math.max(o.stun, 1.0); c.popText(o.x, o.y - 175, '★ ★ ★', '#ffd166'); }
+        if (f.weapon === 'poele') {
+          // sonné une bonne seconde, mais pas en boucle : la suivante étourdit deux fois moins
+          o.stun = Math.max(o.stun, was > 0 ? 0.45 : 1.0); c.popText(o.x, o.y - 175, '★ ★ ★', '#ffd166'); }
         else { c.gore.burst(o.x, o.y - 70 - o.z, 18); c.gore.splat(o.x, o.y, 12); }
         any = true;
       }
@@ -261,15 +265,21 @@ export class Armory {
     f.revving = held && f.weapon === 'tronco' && f.stun <= 0 && !f.holding;
     if (!f.revving) return;
     f.punchT = 0.1;
-    this.sawTick -= dt;
+    // chaque tronçonneuse a son propre rythme
+    const tick = (this.sawTick.get(f.pid) ?? 0) - dt;
+    this.sawTick.set(f.pid, tick);
     const hx = f.x + f.facing * 52;
-    if (this.sawTick <= 0) {
-      this.sawTick = 0.1;
+    if (tick <= 0) {
+      this.sawTick.set(f.pid, 0.1);
       for (const o of c.fighters) {
         if (o === f || o.state !== 'alive' || o.heldBy) continue;
         if (floorDist(hx, f.y, o.x, o.y) < 58 && Math.abs(o.z - f.z) < 50) {
-          if (o.dmg >= 100) { c.kill(o, { cause: 'tronconneuse', killer: f.pid, dirX: f.facing }); continue; }
+          if (o.dmg >= 115) { c.kill(o, { cause: 'tronconneuse', killer: f.pid, dirX: f.facing }); continue; }
           // la lame accroche : la victime reste collée au lieu d'être repoussée
+          // mais elle se décroche au bout d'une seconde : pas de mort garantie au premier contact
+          const g = (this.grind.get(o.pid) ?? 0) + 0.1;
+          if (g > 1) { this.grind.set(o.pid, 0); c.hit(o, f, f.facing, 0, 6, 620); continue; }
+          this.grind.set(o.pid, g);
           c.hit(o, f, f.facing, 0, 5, 0);
           o.kvx = o.kvy = 0; o.vz = 0;
           o.x += (hx + f.facing * 8 - o.x) * 0.3;
@@ -291,8 +301,10 @@ export class Armory {
     if (fighting) {
       this.spawnT -= dt;
       if (this.spawnT <= 0) {
-        this.spawnT = sudden ? 3.5 + Math.random() * 2 : 7 + Math.random() * 4;
-        if (this.items.length < 3) { const p = this.freeSpot(); this.drop(this.randomWeapon(), p.x, p.y); }
+        // la carte est grande : plus on est nombreux, plus il tombe d'armes
+        const n = [...c.fighters].filter((f) => f.state === 'alive').length;
+        this.spawnT = (sudden ? 3.5 + Math.random() * 2 : 7 + Math.random() * 3) * (n > 4 ? 0.65 : 1);
+        if (this.items.length < 3 + Math.floor(n / 3)) { const p = this.freeSpot(); this.drop(this.randomWeapon(), p.x, p.y); }
       }
     }
 
