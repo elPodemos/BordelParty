@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import type { HostNet } from '../shared/net/host';
-import { FosseScene, WORLD_H, WORLD_W } from './game/FosseScene';
-import { Backdrop } from './Backdrop';
+import { FosseScene, VIEW_H, VIEW_W } from './game/FosseScene';
+import { HudScene } from './game/hud';
 
 export function GameView({ net }: { net: HostNet }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -10,21 +10,17 @@ export function GameView({ net }: { net: HostNet }) {
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: ref.current!,
-      transparent: true, // le décor Matsuri (HTML) reste visible derrière l'arène
-      width: WORLD_W,
-      height: WORLD_H,
+      backgroundColor: '#07050d',
+      width: VIEW_W,
+      height: VIEW_H,
       scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
       fps: { target: 60 },
-      scene: [new FosseScene(net)],
+      // l'interface est créée en premier (l'arène s'en sert), puis passe au premier plan
+      scene: [new HudScene(), new FosseScene(net)],
       banner: false,
     });
     return () => game.destroy(true);
   }, [net]);
 
-  return (
-    <>
-      <Backdrop />
-      <div ref={ref} className="game-canvas" />
-    </>
-  );
+  return <div ref={ref} className="game-canvas" />;
 }

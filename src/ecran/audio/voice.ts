@@ -41,7 +41,7 @@ class Commentator {
     if (this.voice) u.voice = this.voice;
     u.rate = 1.12;
     u.pitch = 0.92;
-    u.volume = 1;
+    u.volume = Math.min(1, audio.vol.voice * audio.vol.master * 1.6);
     this.queue++;
     audio.ducking(true);
     const done = () => {

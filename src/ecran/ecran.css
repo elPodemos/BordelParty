@@ -100,3 +100,10 @@
 .soundbar.unlock { font-size: 18px; padding: 12px 20px; background: var(--torii); border-color: var(--gold); animation: nudge 1.6s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: scale(1.05); } }
 @media (prefers-reduced-motion: reduce) { .soundbar.unlock { animation: none; } }
+.volume-panel {
+  position: absolute; top: 44px; right: 0; display: grid; gap: 10px; padding: 14px 16px; min-width: 280px;
+  background: rgba(20, 26, 58, 0.96); border: 1.5px solid rgba(255, 179, 71, 0.6); border-radius: 14px;
+}
+.volume-panel label { display: grid; grid-template-columns: 84px 1fr 34px; align-items: center; gap: 10px; font: 700 14px var(--font-body); color: var(--cream); }
+.volume-panel input[type=range] { accent-color: var(--gold); width: 100%; }
+.vol-n { text-align: right; color: var(--cream-dim); font-variant-numeric: tabular-nums; }

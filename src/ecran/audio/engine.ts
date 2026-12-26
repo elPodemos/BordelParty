@@ -7,7 +7,7 @@ export type Sfx =
   | 'crush' | 'warn' | 'trapWarn' | 'trapOpen' | 'lever'
   | 'beep' | 'go' | 'sudden' | 'win'
   | 'shotgun' | 'explosion' | 'harpoon' | 'pickup' | 'drop' | 'ghost' | 'push' | 'break' | 'tick'
-  | 'event' | 'fire' | 'whistle';
+  | 'event' | 'fire' | 'whistle' | 'splash';
 
 export type MusicMode = 'off' | 'lobby' | 'fight' | 'sudden';
 export type LoopId = 'saw' | 'chainsaw' | 'wind';
@@ -27,6 +27,11 @@ class AudioEngine {
   private listeners = new Set<() => void>();
 
   muted = localStorage.getItem('bp-mute') === '1';
+  /** Volumes réglables (0 à 1), gardés d'une soirée à l'autre. */
+  vol: { master: number; music: number; sfx: number; voice: number } = (() => {
+    const def = { master: 0.5, music: 0.45, sfx: 0.6, voice: 0.9 };
+    try { return { ...def, ...JSON.parse(localStorage.getItem('bp-vol') ?? '{}') }; } catch { return def; }
+  })();
   unlocked = false;
 
   // séquenceur de la musique
@@ -49,13 +54,13 @@ class AudioEngine {
       const ctx = new Ctx();
       this.ctx = ctx;
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.9;
+      this.master.gain.value = this.muted ? 0 : this.vol.master * 0.9;
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.ratio.value = 4;
       this.master.connect(comp).connect(ctx.destination);
-      this.sfxBus = ctx.createGain(); this.sfxBus.gain.value = 0.8; this.sfxBus.connect(this.master);
+      this.sfxBus = ctx.createGain(); this.sfxBus.gain.value = this.vol.sfx; this.sfxBus.connect(this.master);
       this.duck = ctx.createGain(); this.duck.connect(this.master);
-      this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0.42; this.musicBus.connect(this.duck);
+      this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.vol.music * 0.5; this.musicBus.connect(this.duck);
       this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -71,8 +76,23 @@ class AudioEngine {
   toggleMute(): void {
     this.muted = !this.muted;
     localStorage.setItem('bp-mute', this.muted ? '1' : '0');
-    if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.05);
+    this.applyVolumes();
     this.emit();
+  }
+
+  setVolume(kind: 'master' | 'music' | 'sfx' | 'voice', v: number): void {
+    this.vol[kind] = Math.max(0, Math.min(1, v));
+    localStorage.setItem('bp-vol', JSON.stringify(this.vol));
+    this.applyVolumes();
+    this.emit();
+  }
+
+  private applyVolumes(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : this.vol.master * 0.9, now, 0.05);
+    this.musicBus.gain.setTargetAtTime(this.vol.music * 0.5, now, 0.05);
+    this.sfxBus.gain.setTargetAtTime(this.vol.sfx, now, 0.05);
   }
 
   /** Baisse la musique pendant que le commentateur parle. */
@@ -286,6 +306,11 @@ class AudioEngine {
         this.noise(o, 'lowpass', 1200, 300, t, 0.6, 0.6, 0.7, 0.01);
         for (let i = 0; i < 6; i++) this.noise(o, 'highpass', 3000, 3000, t + Math.random() * 0.5, 0.02, 0.35);
         this.tone(o, 'sine', 80, 40, t, 0.3, 0.6);
+        break;
+      case 'splash':
+        this.noise(o, 'bandpass', 700, 2600, t, 0.5, 0.9, 0.8, 0.005);
+        this.noise(o, 'lowpass', 900, 200, t, 0.3, 0.6);
+        for (let i = 0; i < 5; i++) this.tone(o, 'sine', 600 + Math.random() * 900, 1400 + Math.random() * 800, t + 0.15 + i * 0.07, 0.06, 0.12);
         break;
       case 'whistle':
         this.tone(o, 'sine', 1800, 700, t, 0.5, 0.12, 0.03);

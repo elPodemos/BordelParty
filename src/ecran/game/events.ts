@@ -1,6 +1,6 @@
 // Événements d'arène : l'estrade ne rétrécit pas, mais le matsuri part en vrille de temps en temps.
 import Phaser from 'phaser';
-import { BL, BR, DEPTH, TL, TR, WORLD_H, WORLD_W, onStage, pt } from './geometry';
+import { DEPTH, REGIONS, VIEW_H, VIEW_W, groundAt, isFloor, randomFloorPoint } from './geometry';
 import type { Fighter } from './fighter';
 import { audio, type Sfx } from '../audio/engine';
 
@@ -34,7 +34,7 @@ const INFO: Record<EventId, { banner: string; line: string; dur: number }> = {
   armes: { banner: 'LIVRAISON D’ARMES', line: 'Livraison d’armes ! Servez-vous, c’est gratuit.', dur: 0 },
 };
 
-interface Lantern { x: number; y: number; h: number; warn: number; ring: Phaser.GameObjects.Ellipse; img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Ellipse }
+interface Lantern { x: number; y: number; gh: number; h: number; warn: number; ring: Phaser.GameObjects.Ellipse; img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Ellipse }
 
 function makeLantern(scene: Phaser.Scene): void {
   if (scene.textures.exists('lantern')) return;
@@ -65,12 +65,17 @@ export class ArenaEvents {
   private streaks: { x: number; y: number; len: number; sp: number }[] = [];
   private fade = 0;
   private windDir = 1;
+  private shines: { x: number; y: number }[] = [];
 
-  constructor(private scene: Phaser.Scene) {
+  constructor(private scene: Phaser.Scene, hud: Phaser.Scene) {
     makeLantern(scene);
     this.overlay = scene.add.graphics().setDepth(DEPTH.decals + 0.9);
-    this.fx = scene.add.graphics().setDepth(DEPTH.overlay - 5);
-    for (let i = 0; i < 34; i++) this.streaks.push({ x: Math.random() * WORLD_W, y: 120 + Math.random() * (WORLD_H - 160), len: 30 + Math.random() * 70, sp: 0.7 + Math.random() * 0.6 });
+    this.fx = hud.add.graphics().setDepth(-1); // à l'écran, sous l'interface
+    for (let i = 0; i < 34; i++) this.streaks.push({ x: Math.random() * VIEW_W, y: 60 + Math.random() * (VIEW_H - 120), len: 30 + Math.random() * 70, sp: 0.7 + Math.random() * 0.6 });
+  }
+
+  private ensureShines(): void {
+    if (!this.shines.length) for (let i = 0; i < 18; i++) this.shines.push(randomFloorPoint(['court', 'alley', 'entry', 'veranda']));
   }
 
   update(dt: number, api: EventApi, fighting: boolean, sudden: boolean, clock: number): void {
@@ -98,7 +103,7 @@ export class ArenaEvents {
         continue;
       }
       l.h -= 900 * dt;
-      l.img.setPosition(l.x, l.y - Math.max(l.h, 0) - 30).setDepth(DEPTH.actors + l.y + 1).setAngle(Math.sin(clock * 8 + l.x) * 10);
+      l.img.setPosition(l.x, l.y - l.gh - Math.max(l.h, 0) - 30).setDepth(DEPTH.actors + l.y + 1).setAngle(Math.sin(clock * 8 + l.x) * 10);
       l.shadow.setScale(1 - Math.min(Math.max(l.h, 0), 500) / 600);
       if (l.h <= 0) this.impact(l, api);
     }
@@ -153,27 +158,29 @@ export class ArenaEvents {
       const f = alive[Math.floor(Math.random() * alive.length)];
       x = f.x; y = f.y;
     } else {
-      const p = pt(0.08 + Math.random() * 0.84, 0.08 + Math.random() * 0.86);
+      const p = randomFloorPoint();
       x = p.x; y = p.y;
     }
-    const ring = this.scene.add.ellipse(x, y, 120, 44, 0xff8c42, 0.2).setStrokeStyle(3, 0xffb347).setDepth(DEPTH.traps + 0.5);
-    const shadow = this.scene.add.ellipse(x, y, 50, 16, 0x000000, 0.35).setDepth(DEPTH.decals + 0.6).setVisible(false);
+    const gh = Math.max(0, groundAt(x, y).h);
+    const ring = this.scene.add.ellipse(x, y - gh, 150, 56, 0xff8c42, 0.2).setStrokeStyle(3, 0xffb347).setDepth(DEPTH.traps + 0.5);
+    const shadow = this.scene.add.ellipse(x, y - gh, 50, 16, 0x000000, 0.35).setDepth(DEPTH.decals + 0.6).setVisible(false);
     const img = this.scene.add.image(x, -60, 'lantern').setVisible(false);
-    this.lanterns.push({ x, y, h: 620, warn: 1.0, ring, img, shadow });
+    this.lanterns.push({ x, y, gh, h: 620, warn: 1.0, ring, img, shadow });
   }
 
   private impact(l: Lantern, api: EventApi): void {
     l.ring.destroy(); l.img.destroy(); l.shadow.destroy();
     api.sfx('fire', l.x);
     api.shake(0.008, 160);
-    api.popText(l.x, l.y - 80, 'ボッ', '#ff8c42');
+    const sy = l.y - l.gh;
+    api.popText(l.x, sy - 80, 'ボッ', '#ff8c42');
     // gerbe de flammes
     for (let i = 0; i < 10; i++) {
-      const c = this.scene.add.circle(l.x + (Math.random() - 0.5) * 50, l.y - 10, 8 + Math.random() * 10, Math.random() < 0.5 ? 0xff8c42 : 0xffd166, 0.9).setDepth(DEPTH.overlay - 6);
+      const c = this.scene.add.circle(l.x + (Math.random() - 0.5) * 50, sy - 10, 8 + Math.random() * 10, Math.random() < 0.5 ? 0xff8c42 : 0xffd166, 0.9).setDepth(DEPTH.overlay - 6);
       this.scene.tweens.add({ targets: c, y: c.y - 60 - Math.random() * 60, x: c.x + (Math.random() - 0.5) * 60, scale: 0.2, alpha: 0, duration: 500 + Math.random() * 400, onComplete: () => c.destroy() });
     }
-    if (onStage(l.x, l.y)) {
-      const scorch = this.scene.add.ellipse(l.x, l.y, 70, 24, 0x1a0e06, 0.45).setDepth(DEPTH.decals + 0.1);
+    if (isFloor(l.x, l.y)) {
+      const scorch = this.scene.add.ellipse(l.x, sy, 70, 24, 0x1a0e06, 0.45).setDepth(DEPTH.decals + 0.1);
       this.scene.tweens.add({ targets: scorch, alpha: 0, delay: 6000, duration: 2000, onComplete: () => scorch.destroy() });
     }
     api.blast(l.x, l.y, 80, 14, 620);
@@ -187,19 +194,22 @@ export class ArenaEvents {
     const shown = this.current ?? this.last; // après la fin, l'effet s'estompe
     if (shown === 'sake') {
       // flaque de saké : reflets bleutés sur l'estrade
-      o.fillStyle(0x9fd8ff, 0.16 * a).fillPoints([TL, TR, BR, BL], true);
+      this.ensureShines();
+      for (const r of REGIONS) {
+        if (!r.flat || r.off || r.kind === 'water' || r.kind === 'onsen' || r.h1 !== undefined) continue;
+        o.fillStyle(0x9fd8ff, 0.16 * a).fillRect(r.x0, r.y0 - r.h, r.x1 - r.x0, r.y1 - r.y0);
+      }
       o.fillStyle(0xffffff, 0.22 * a);
-      for (let i = 0; i < 7; i++) {
-        const p = pt(((i * 0.137 + clock * 0.02) % 1) * 0.9 + 0.05, (i * 0.29) % 0.9 + 0.05);
-        o.fillEllipse(p.x, p.y, 70, 8);
+      for (const [i, p] of this.shines.entries()) {
+        o.fillEllipse(p.x + Math.sin(clock * 0.5 + i) * 20, p.y - Math.max(0, groundAt(p.x, p.y).h), 90, 9);
       }
     }
     if (shown === 'lune') {
-      fx.fillStyle(0xbfd0ff, 0.08 * a).fillRect(0, 0, WORLD_W, WORLD_H);
+      fx.fillStyle(0xbfd0ff, 0.08 * a).fillRect(0, 0, VIEW_W, VIEW_H);
       fx.fillStyle(0xffffff, 0.6 * a);
       for (let i = 0; i < 24; i++) {
-        const x = (i * 211) % WORLD_W, y = 140 + ((i * 97 + clock * 20 * (1 + (i % 3))) % (WORLD_H - 160));
-        fx.fillCircle(x, WORLD_H - y, 1.5 + (i % 3));
+        const x = (i * 211) % VIEW_W, y = 60 + ((i * 97 + clock * 20 * (1 + (i % 3))) % (VIEW_H - 120));
+        fx.fillCircle(x, VIEW_H - y, 1.5 + (i % 3));
       }
     }
     if (shown === 'vent') {
@@ -207,8 +217,8 @@ export class ArenaEvents {
       fx.lineStyle(2, 0xfff6e8, 0.35 * a);
       for (const s of this.streaks) {
         s.x += dir * 900 * s.sp * dt;
-        if (s.x > WORLD_W + 100) s.x = -100;
-        if (s.x < -100) s.x = WORLD_W + 100;
+        if (s.x > VIEW_W + 100) s.x = -100;
+        if (s.x < -100) s.x = VIEW_W + 100;
         fx.lineBetween(s.x, s.y, s.x - dir * s.len, s.y);
       }
     }

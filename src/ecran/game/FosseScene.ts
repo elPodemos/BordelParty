@@ -4,18 +4,20 @@ import Phaser from 'phaser';
 import type { HostNet, HostPlayer } from '../../shared/net/host';
 import { BTN, PLAYER_COLORS, type DeathCause, type RoundResult } from '../../shared/protocol';
 import { CHAR_VIEWBOX, type Part, type Pose, characterDataUrl, partDataUrl } from '../../shared/art/character';
-import { BL, BR, DEPTH, STAGE_THICKNESS, TL, TR, WORLD_H, WORLD_W, edges, floorDist, onStage, pt } from './geometry';
+import { CENTER, DEPTH, STEP, VIEW_H, VIEW_W, WORLD_H, WORLD_TOP, WORLD_W, floorDist, groundAt, isFloor } from './geometry';
+import { Stage } from './stage';
+import { SAW_LANES } from './hazards';
 import type { Fighter, KillInfo } from './fighter';
 import { Gore } from './gore';
 import { Hazards } from './hazards';
-import { Hud } from './hud';
+import { Hud, type HudScene } from './hud';
 import { NOBODY, SUDDEN, deathLine, winLine } from './lines';
 import { ArenaEvents } from './events';
 import { Armory, type Combat, WEAPONS, type WeaponId, weaponTexture } from './weapons';
 import { audio, type Sfx } from '../audio/engine';
 import { voice } from '../audio/voice';
 
-export { WORLD_W, WORLD_H };
+export { VIEW_W, VIEW_H };
 
 const SPRITE_SCALE = 0.62;
 const SPEED = 300;
@@ -46,6 +48,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
   gore!: Gore;
   private armory!: Armory;
   private arenaEvents!: ArenaEvents;
+  private stage!: Stage;
   private lastBig = '';
   private hazards!: Hazards;
   private hud!: Hud;
@@ -60,7 +63,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
   clock = 0;
   sudden = false;
 
-  constructor(private net: HostNet) { super('fosse'); }
+  constructor(private net: HostNet) { super({ key: 'fosse', active: true }); }
 
   get fighters(): Iterable<Fighter> { return this.order; }
 
@@ -83,12 +86,22 @@ export class FosseScene extends Phaser.Scene implements Combat {
     // pour les tests automatiques, en développement seulement
     if (import.meta.env.DEV) (window as unknown as { __fosse?: FosseScene }).__fosse = this;
 
-    this.drawStage();
+    // l'interface vit dans sa propre scène (pas de zoom) : on la vide à chaque manche
+    const hudScene = this.scene.get('hud') as HudScene;
+    hudScene.tweens.killAll();
+    hudScene.children.removeAll(true);
+    hudScene.vignette();
+
+    this.stage = new Stage(this);
     this.gore = new Gore(this);
     this.hazards = new Hazards(this);
-    this.hud = new Hud(this);
+    this.hud = new Hud(hudScene);
     this.armory = new Armory(this);
-    this.arenaEvents = new ArenaEvents(this);
+    this.arenaEvents = new ArenaEvents(this, hudScene);
+    const cam = this.cameras.main;
+    cam.setBounds(0, WORLD_TOP, WORLD_W, WORLD_H - WORLD_TOP);
+    cam.setZoom(this.fitZoom());
+    cam.centerOn(WORLD_W / 2, (WORLD_H + WORLD_TOP) / 2);
     this.lastBig = '';
     this.hud.setTimer(ROUND_TIME, false);
 
@@ -101,33 +114,6 @@ export class FosseScene extends Phaser.Scene implements Combat {
     let players = [...this.net.players.values()].filter((p) => p.connected);
     if (!players.length) players = [...this.net.players.values()];
     this.loadTextures(players);
-  }
-
-  private drawStage(): void {
-    const g = this.add.graphics().setDepth(DEPTH.stage);
-    const T = STAGE_THICKNESS;
-    // face avant et pieds de l'estrade
-    g.fillStyle(0x6b3a1c).fillPoints([BL, BR, { x: BR.x, y: BR.y + T }, { x: BL.x, y: BL.y + T }], true);
-    g.fillStyle(0x4a2610);
-    for (let i = 0; i <= 6; i++) {
-      const x = BL.x + ((BR.x - BL.x) * i) / 6;
-      g.fillRect(x - 10, BL.y + T, 20, 60);
-    }
-    // côtés (on voit un peu de l'épaisseur)
-    g.fillStyle(0x55301a)
-      .fillPoints([TL, BL, { x: BL.x, y: BL.y + T }, { x: TL.x, y: TL.y + 10 }], true)
-      .fillPoints([TR, BR, { x: BR.x, y: BR.y + T }, { x: TR.x, y: TR.y + 10 }], true);
-    // plateau et lattes
-    g.fillStyle(0xc98b4f).fillPoints([TL, TR, BR, BL], true);
-    g.lineStyle(2, 0x8a5528, 0.9);
-    for (let j = 1; j < 9; j++) {
-      const y = TL.y + ((BL.y - TL.y) * j) / 9;
-      const [l, r] = edges(y);
-      g.lineBetween(l, y, r, y);
-    }
-    // bord rouge du danger
-    g.lineStyle(6, 0xc8102e, 0.85).strokePoints([TL, TR, BR, BL], true);
-    g.lineStyle(2, 0x3a1e0c).strokePoints([TL, TR, BR, BL], true);
   }
 
   /** Les textures des joueurs sont générées en SVG ; Phaser les décode en arrière-plan. */
@@ -163,13 +149,12 @@ export class FosseScene extends Phaser.Scene implements Combat {
     players.forEach((p, i) => {
       const a = (i / Math.max(n, 1)) * Math.PI * 2 + Math.PI / 2;
       const r = n === 1 ? 0 : 1;
-      let v = 0.52 + Math.sin(a) * 0.32 * r;
-      // jamais sur un rail de scie (v 0.36 et 0.78)
-      for (const lane of [0.36, 0.78]) if (Math.abs(v - lane) < 0.1) v = lane + (v < lane ? -0.1 : 0.1);
-      const pos = pt(0.5 + Math.cos(a) * 0.3 * r, Phaser.Math.Clamp(v, 0.1, 0.92));
+      const pos = { x: CENTER.x + Math.cos(a) * 420 * r, y: CENTER.y + Math.sin(a) * 230 * r };
+      // jamais sur un rail de scie
+      for (const lane of SAW_LANES) if (Math.abs(pos.y - lane) < 60) pos.y = lane + (pos.y < lane ? -60 : 60);
       this.net.setGhost(p.pid, false);
       const f = this.makeFighter(p, pos.x, pos.y);
-      f.facing = pos.x > WORLD_W / 2 ? -1 : 1;
+      f.facing = pos.x > CENTER.x ? -1 : 1;
       this.order.push(f);
       this.byPid.set(p.pid, f);
     });
@@ -241,9 +226,37 @@ export class FosseScene extends Phaser.Scene implements Combat {
       this.gore.update(dt);
     }
     for (const f of this.order) this.render(f);
+    this.stage.update(raw, this.clock, this.order);
+    this.updateCamera(raw);
     this.hud.update(raw, this.order);
 
     if (fighting) this.checkEnd(raw);
+  }
+
+  /** Zoom où le monde remplit tout l'écran (on ne voit jamais au-delà). */
+  private fitZoom(): number {
+    return Math.max(VIEW_W / WORLD_W, VIEW_H / (WORLD_H - WORLD_TOP));
+  }
+
+  /** La caméra cadre les vivants : elle zoome quand ils sont proches, recule quand ils s'éparpillent. */
+  private updateCamera(dt: number): void {
+    const cam = this.cameras.main;
+    let pts = this.order.filter((f) => f.state === 'alive' || f.state === 'falling');
+    if (!pts.length) pts = this.order;
+    let x0 = CENTER.x, x1 = CENTER.x, y0 = CENTER.y, y1 = CENTER.y;
+    if (pts.length) {
+      x0 = Math.min(...pts.map((f) => f.x)); x1 = Math.max(...pts.map((f) => f.x));
+      y0 = Math.min(...pts.map((f) => f.y - Math.max(f.z, 0) - 120)); y1 = Math.max(...pts.map((f) => f.y - Math.min(f.z, 0)));
+    }
+    const intro = this.introT < INTRO;
+    const w = Math.max(x1 - x0 + 560, 900), h = Math.max(y1 - y0 + 360, 500);
+    let zoom = Phaser.Math.Clamp(Math.min(VIEW_W / w, VIEW_H / h), this.fitZoom(), 1.1);
+    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (intro && this.introT < 0.9) { zoom = this.fitZoom(); cx = WORLD_W / 2; cy = (WORLD_H + WORLD_TOP) / 2; } // vue d'ensemble au début
+    const k = 1 - Math.pow(0.08, dt);
+    cam.setZoom(cam.zoom + (zoom - cam.zoom) * k);
+    const mx = cam.midPoint.x, my = cam.midPoint.y;
+    cam.centerOn(mx + (cx - mx) * k, my + (cy - my) * k);
   }
 
   private startSudden(): void {
@@ -383,17 +396,28 @@ export class FosseScene extends Phaser.Scene implements Combat {
     }
 
     const mods = this.arenaEvents.mods;
-    f.x += (vx + f.kvx + mods.windX) * dt;
-    f.y += (vy + f.kvy) * dt;
-    const decay = Math.pow(f.stun > 0 || f.z > 0 ? 0.03 : mods.slippery ? 0.35 : 0.0008, dt);
+    this.move(f, (vx + f.kvx + mods.windX) * dt, (vy + f.kvy) * dt);
+    const g = groundAt(f.x, f.y);
+    const airborne = f.z > g.h + 0.5;
+    const decay = Math.pow(f.stun > 0 || airborne ? 0.03 : mods.slippery ? 0.35 : 0.0008, dt);
     f.kvx *= decay; f.kvy *= decay;
 
-    if (f.z > 0 || f.vz > 0) {
+    if (airborne || f.vz > 0) {
       f.vz -= GRAVITY * mods.gravity * dt;
-      f.z = Math.max(0, f.z + f.vz * dt);
-      if (f.z === 0) f.vz = 0;
-    }
-    if (f.z === 0 && !onStage(f.x, f.y)) this.startFall(f, 'chute', false);
+      f.z = Math.max(g.h, f.z + f.vz * dt);
+      if (f.z === g.h) {
+        // réception : une grosse chute fait mal
+        if (f.vz < -720 && g.region?.kind !== 'water') {
+          f.dmg += 6; f.stun = Math.max(f.stun, 0.3); f.flash = 0.08;
+          this.sfx('drop', f.x); this.shake(0.004, 100);
+        }
+        f.vz = 0;
+      }
+    } else f.z = g.h; // escaliers : on suit la pente
+
+    const kind = g.region?.kind;
+    if (g.h === -Infinity && f.z <= 0) this.startFall(f, 'chute', false);
+    else if ((kind === 'water' || kind === 'onsen') && f.z <= g.h + 4) this.startFall(f, 'noyade', true);
   }
 
   private stepFalling(f: Fighter, dt: number): void {
@@ -409,10 +433,11 @@ export class FosseScene extends Phaser.Scene implements Combat {
   }
 
   private stepGhost(f: Fighter, dt: number, inp: { x: number; y: number }, pressed: number): void {
-    f.x = Phaser.Math.Clamp(f.x + inp.x * 270 * dt, 50, WORLD_W - 50);
-    f.y = Phaser.Math.Clamp(f.y + inp.y * 230 * dt, 250, WORLD_H - 90);
+    f.x = Phaser.Math.Clamp(f.x + inp.x * 320 * dt, 60, WORLD_W - 60);
+    f.y = Phaser.Math.Clamp(f.y + inp.y * 270 * dt, 200, WORLD_H - 60);
     if (Math.abs(inp.x) > 0.15) f.facing = inp.x > 0 ? 1 : -1;
-    f.z = 24 + Math.sin(this.clock * 3 + f.color) * 8;
+    const floorH = Math.max(0, groundAt(f.x, f.y).h);
+    f.z += (floorH + 24 + Math.sin(this.clock * 3 + f.color) * 8 - f.z) * Math.min(1, dt * 6);
     if (pressed & BTN.interact && this.hazards.nearLever(f)) { this.pullLever(f); return; }
     if (pressed & (BTN.punch | BTN.interact | BTN.dash) && f.ghostCd === 0) this.ghostPush(f);
   }
@@ -437,7 +462,9 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     f.sprite.setY(-lift).setFlipX(f.facing < 0);
     f.label.setY(-112 - Math.max(lift, 0));
-    f.shadow.setVisible(f.state === 'alive' || ghost).setScale(1 - Math.min(Math.max(f.z, 0), 200) / 400).setAlpha(ghost ? 0.4 : 1);
+    const below = isFloor(f.x, f.y) ? Math.max(0, groundAt(f.x, f.y).h) : null;
+    f.shadow.setVisible((f.state === 'alive' || ghost) && below !== null && f.z >= below - 1)
+      .setY(-(below ?? 0)).setScale(1 - Math.min(Math.max(f.z - (below ?? 0), 0), 200) / 400).setAlpha(ghost ? 0.4 : 1);
 
     if (f.flash > 0) f.sprite.setTintFill(0xffffff);
     else if (ghost) f.sprite.setTint(0xbfd0ff);
@@ -490,7 +517,11 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     let depth = DEPTH.actors + f.y;
     if (f.heldBy) depth = DEPTH.actors + f.heldBy.y + 0.5;
-    if (f.state === 'falling') depth = f.fallHole ? DEPTH.traps + 0.6 : f.y < TL.y + 6 ? DEPTH.behind : DEPTH.actors + f.y;
+    if (f.state === 'falling') {
+      if (f.fallCause === 'noyade') depth = DEPTH.stage - 0.8;          // sous les berges, dans l'eau
+      else if (f.fallHole) depth = DEPTH.traps + 0.6;                    // dans la trappe
+      else depth = isFloor(f.x, f.y + 60) ? DEPTH.behind : DEPTH.actors + f.y; // derrière un bord ou devant
+    }
     if (ghost) depth = DEPTH.overlay - 10 + f.y * 0.001;
     f.root.setPosition(f.x, f.y).setDepth(depth);
   }
@@ -500,13 +531,34 @@ export class FosseScene extends Phaser.Scene implements Combat {
     return !!p && Math.hypot(p.input.x, p.input.y) > 0.15 && f.stun <= 0;
   }
 
+  /** Déplacement avec les murs : on ne monte pas plus haut qu'une marche, sauf en sautant. */
+  private move(f: Fighter, dx: number, dy: number): void {
+    const free = (x: number, y: number) => groundAt(x, y).h <= f.z + STEP;
+    if (free(f.x + dx, f.y + dy)) { f.x += dx; f.y += dy; return; }
+    const speed = Math.hypot(f.kvx, f.kvy);
+    if (free(f.x + dx, f.y)) { f.x += dx; this.bump(f, 'y', speed); return; }
+    if (free(f.x, f.y + dy)) { f.y += dy; this.bump(f, 'x', speed); return; }
+    this.bump(f, 'x', speed); this.bump(f, 'y', speed);
+  }
+
+  /** Projeté contre un mur : on rebondit, et ça fait mal si on arrive vite. */
+  private bump(f: Fighter, axis: 'x' | 'y', speed: number): void {
+    if (axis === 'x') f.kvx *= -0.35; else f.kvy *= -0.35;
+    if (speed > 520 && f.stun > 0) {
+      f.dmg += 5; f.flash = 0.08;
+      this.sfx('punch', f.x, 0.7);
+      this.shake(0.005, 90);
+      this.gore.burst(f.x, f.y - f.z - 60, 8);
+    }
+  }
+
   /** Repousse les combattants qui se chevauchent. */
   private separate(): void {
-    const list = this.order.filter((f) => f.state === 'alive' && !f.heldBy && f.z < 40);
+    const list = this.order.filter((f) => f.state === 'alive' && !f.heldBy);
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
-        if (a.holding === b || b.holding === a) continue;
+        if (a.holding === b || b.holding === a || Math.abs(a.z - b.z) > 40) continue;
         const dx = b.x - a.x, dy = (b.y - a.y) / 0.62;
         const d = Math.hypot(dx, dy);
         if (d >= 46 || d === 0) continue;
@@ -584,7 +636,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     const dx = len > 0.3 ? inp.x / len : f.facing, dy = len > 0.3 ? inp.y / len : 0;
     o.x = f.x + dx * 24;
     o.y = f.y + dy * 10;
-    o.z = HOLD_Z;
+    o.z = f.z + HOLD_Z;
     o.dmg += 12;
     const kb = 900 * (1 + o.dmg / 90);
     o.kvx = dx * kb;
@@ -712,7 +764,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
       case 'chute':
         this.shake(0.004, 150);
         // tombé devant ou sur les côtés : on voit l'arrivée en bas de la fosse
-        if (y > TL.y + 6) {
+        if (!isFloor(x, y + 60)) {
           const sy = Math.min(y - f.z, WORLD_H - 16);
           this.gore.burst(x, sy, 45);
           this.gore.burst(x, sy - 20, 25);
@@ -789,6 +841,20 @@ export class FosseScene extends Phaser.Scene implements Combat {
         this.popText(x, y - 120, 'グシャ', '#ff2a3c');
         this.sfx('gore', x);
         break;
+      case 'noyade': {
+        // plouf : gerbe d'eau puis remous rouges (les carpes arrivent au jour suivant)
+        for (let i = 0; i < 14; i++) {
+          const d = this.add.circle(x + (Math.random() - 0.5) * 40, y - 10, 4 + Math.random() * 6, Math.random() < 0.6 ? 0xd9f4ff : 0x7fb8e0, 0.9).setDepth(DEPTH.overlay - 6);
+          this.tweens.add({ targets: d, y: d.y - 40 - Math.random() * 70, x: d.x + (Math.random() - 0.5) * 80, alpha: 0, duration: 500 + Math.random() * 300, onComplete: () => d.destroy() });
+        }
+        const ring = this.add.ellipse(x, y + 40, 40, 14).setStrokeStyle(3, 0xd9f4ff, 0.9).setDepth(DEPTH.stage - 0.7);
+        this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 900, onComplete: () => ring.destroy() });
+        const blood = this.add.ellipse(x, y + 40, 30, 12, 0xd8001f, 0.7).setDepth(DEPTH.stage - 0.75);
+        this.tweens.add({ targets: blood, scale: 3.5, alpha: 0, delay: 200, duration: 2200, onComplete: () => blood.destroy() });
+        this.popText(x, y - 60, 'バシャ', '#d9f4ff');
+        this.sfx('splash', x);
+        break;
+      }
       case 'trappe':
         this.time.delayedCall(380, () => {
           this.gore.burst(x, y + 4, 45);
@@ -807,8 +873,9 @@ export class FosseScene extends Phaser.Scene implements Combat {
   }
 
   popText(x: number, y: number, text: string, color = '#fff6e8'): void {
-    const t = this.add.text(x, y, text, { fontFamily: FD, fontSize: '34px', color })
-      .setOrigin(0.5).setStroke('#141a3a', 7).setDepth(DEPTH.overlay).setScale(0.5).setAngle((Math.random() - 0.5) * 16);
+    const k = Math.max(1, 0.85 / this.cameras.main.zoom); // lisible même quand la caméra recule
+    const t = this.add.text(x, y, text, { fontFamily: FD, fontSize: `${Math.round(34 * k)}px`, color })
+      .setOrigin(0.5).setStroke('#141a3a', 7 * k).setDepth(DEPTH.overlay).setScale(0.5).setAngle((Math.random() - 0.5) * 16);
     this.tweens.add({ targets: t, scale: 1, duration: 140, ease: 'Back.easeOut' });
     this.tweens.add({ targets: t, y: y - 46, alpha: 0, delay: 360, duration: 520, onComplete: () => t.destroy() });
   }
@@ -845,7 +912,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
   };
 
   sfx(name: Sfx, x?: number, vol = 1): void {
-    audio.play(name, x === undefined ? 0 : x / (WORLD_W / 2) - 1, vol);
+    const cam = this.cameras.main;
+    audio.play(name, x === undefined ? 0 : (x - cam.midPoint.x) / (VIEW_W / 2 / cam.zoom), vol);
   }
 
   /** Commentaire écrit en bas à gauche, et lu à voix haute. */

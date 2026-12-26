@@ -29,6 +29,10 @@ const ALONE: Record<DeathCause, string[]> = {
     '{v} a gardé sa grenade un peu trop longtemps. On retrouvera des bouts jusqu’au Nouvel An.',
     'La grenade de {v} lui revient en pleine figure. Le karma, version explosive.',
   ],
+  noyade: [
+    '{v} a voulu nager avec les carpes. Les carpes avaient faim.',
+    'Plouf. {v} découvre que l’eau du sanctuaire n’est pas bénite.',
+  ],
   trappe: [
     '{v} passe à la trappe. Littéralement.',
     '{v} a disparu dans le plancher. On n’en parle plus.',
@@ -65,6 +69,10 @@ const KILLED: Record<DeathCause, string[]> = {
     '{k} a offert une grenade à {v}. Petit cadeau, gros effet.',
     'La grenade de {k} a éparpillé {v} aux quatre coins du matsuri.',
     '{k} et sa grenade ont fait de {v} un feu d’artifice. En avance pour le Nouvel An.',
+  ],
+  noyade: [
+    '{k} a jeté {v} à l’eau. Bon appétit les carpes.',
+    '{k} offre {v} en sacrifice à la rivière. Les dieux apprécient.',
   ],
   trappe: [
     '{k} a tiré le levier. Adieu {v}, on t’aimait bien. Un peu.',

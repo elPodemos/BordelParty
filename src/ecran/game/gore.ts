@@ -1,6 +1,6 @@
 // Le sang et les morceaux. Les flaques restent sur l'estrade jusqu'à la fin de la manche.
 import Phaser from 'phaser';
-import { DEPTH, TL, WORLD_H, WORLD_W, onStage } from './geometry';
+import { DEPTH, WORLD_H, WORLD_W, groundAt, isFloor } from './geometry';
 
 const BLOOD = 0xd8001f;
 const BLOOD_DARK = 0x7a0016;
@@ -60,7 +60,7 @@ export class Gore {
     let s = seed * 9973;
     const rnd = () => { s = (s * 16807) % 2147483647; return (s % 10000) / 10000; };
     const blob = (cx: number, cy: number, rx: number, ry: number, col: number) => {
-      if (onStage(cx, cy)) g.fillStyle(col, 0.92).fillEllipse(cx, cy, rx * 2, ry * 2);
+      if (isFloor(cx, cy)) g.fillStyle(col, 0.92).fillEllipse(cx, cy - groundAt(cx, cy).h, rx * 2, ry * 2);
     };
     blob(x, y, size, size * 0.42, BLOOD);
     for (let i = 0; i < 10; i++) {
@@ -96,21 +96,23 @@ export class Gore {
         p.img.setAlpha(Math.max(0, p.img.alpha - dt * 0.9));
         continue;
       }
-      const airborne = p.z > 0 || p.vz > 0;
-      if (airborne) {
-        p.vz -= 1800 * dt;
-        p.z = Math.max(0, p.z + p.vz * dt);
-        p.img.setRotation(p.img.rotation + p.vr * dt);
-      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.z === 0) {
-        if (!onStage(p.x, p.y)) {
-          p.falling = true;
-          p.shadow.setVisible(false);
-          p.img.setDepth(p.y < TL.y + 4 ? DEPTH.behind : DEPTH.actors + p.y);
-          continue;
-        }
+      const floor = isFloor(p.x, p.y);
+      const gh = floor ? groundAt(p.x, p.y).h : -Infinity;
+      if (p.z > gh || p.vz > 0) {
+        p.vz -= 1800 * dt;
+        p.z = Math.max(gh, p.z + p.vz * dt);
+        p.img.setRotation(p.img.rotation + p.vr * dt);
+      }
+      if (!floor && p.z <= 0) {
+        // dans le vide ou dans l'eau : le morceau disparaît vers le bas
+        p.falling = true;
+        p.shadow.setVisible(false);
+        p.img.setDepth(isFloor(p.x, p.y + 60) ? DEPTH.behind : DEPTH.actors + p.y);
+        continue;
+      }
+      if (p.z === gh) {
         if (p.vz < -260) { p.vz = -p.vz * 0.32; p.vr *= 0.6; this.splat(p.x, p.y, 9); }
         else p.vz = 0;
         const fr = Math.pow(0.02, dt);
@@ -119,7 +121,7 @@ export class Gore {
         p.trail += Math.hypot(p.vx, p.vy) * dt;
         if (p.trail > 16) { p.trail = 0; this.splat(p.x, p.y, 4); }
       }
-      p.shadow.setPosition(p.x, p.y).setScale(1 - Math.min(p.z, 200) / 300);
+      p.shadow.setPosition(p.x, p.y - gh).setScale(1 - Math.min(p.z - gh, 200) / 300);
       p.img.setPosition(p.x, p.y - p.z - 8).setDepth(DEPTH.actors + p.y - 1);
     }
   }

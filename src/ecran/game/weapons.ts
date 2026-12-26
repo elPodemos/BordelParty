@@ -1,7 +1,7 @@
 // Les armes de La Fosse : elles tombent du ciel, on les ramasse avec « Agir », on frappe avec « Coup ».
 import Phaser from 'phaser';
-import { DEPTH, floorDist, onStage, pt } from './geometry';
-import { TRAPS } from './hazards';
+import { DEPTH, floorDist, groundAt, isFloor, randomFloorPoint } from './geometry';
+import { SAW_LANES, TRAPS } from './hazards';
 import type { Arena, Fighter } from './fighter';
 import type { Gore } from './gore';
 import { audio } from '../audio/engine';
@@ -97,7 +97,7 @@ function makeTextures(scene: Phaser.Scene): void {
 
 export function weaponTexture(w: WeaponId): string { return `w-${w}`; }
 
-interface Item { w: WeaponId; x: number; y: number; z: number; vz: number; img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Ellipse; glow: Phaser.GameObjects.Ellipse; t: number }
+interface Item { w: WeaponId; x: number; y: number; z: number; gh: number; vz: number; img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Ellipse; glow: Phaser.GameObjects.Ellipse; t: number }
 interface Grenade { x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number; owner: Fighter; img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Ellipse; falling: boolean }
 interface Spear { x: number; y: number; z: number; dir: number; dy: number; dist: number; owner: Fighter; img: Phaser.GameObjects.Image; rope: Phaser.GameObjects.Graphics; done: number }
 
@@ -123,19 +123,22 @@ export class Armory {
 
   private freeSpot(): { x: number; y: number } {
     for (let i = 0; i < 30; i++) {
-      const u = 0.12 + Math.random() * 0.76, v = 0.12 + Math.random() * 0.78;
-      if (Math.abs(v - 0.36) < 0.07 || Math.abs(v - 0.78) < 0.07) continue;
-      if (TRAPS.some(([u0, v0, u1, v1]) => u > u0 - 0.03 && u < u1 + 0.03 && v > v0 - 0.04 && v < v1 + 0.04)) continue;
-      return pt(u, v);
+      const p = randomFloorPoint();
+      if (SAW_LANES.some((y) => Math.abs(p.y - y) < 50)) continue;
+      if (TRAPS.some(([x0, y0, x1, y1]) => p.x > x0 - 30 && p.x < x1 + 30 && p.y > y0 - 30 && p.y < y1 + 30)) continue;
+      return p;
     }
-    return pt(0.5, 0.6);
+    return { x: 1400, y: 900 };
   }
 
+  /** z : hauteur de départ au-dessus du sol. */
   drop(w: WeaponId, x: number, y: number, z = 520): void {
-    const shadow = this.scene.add.ellipse(x, y, 44, 12, 0x000000, 0.3).setDepth(DEPTH.decals + 0.6);
-    const glow = this.scene.add.ellipse(x, y, 70, 24, 0xffb347, 0.28).setStrokeStyle(2, 0xffd166, 0.9).setDepth(DEPTH.decals + 0.7);
-    const img = this.scene.add.image(x, y - z, weaponTexture(w)).setScale(0.85).setAngle(-12);
-    this.items.push({ w, x, y, z, vz: 0, img, shadow, glow, t: Math.random() * 6 });
+    if (!isFloor(x, y)) { const p = this.freeSpot(); x = p.x; y = p.y; }
+    const gh = Math.max(0, groundAt(x, y).h);
+    const shadow = this.scene.add.ellipse(x, y - gh, 44, 12, 0x000000, 0.3).setDepth(DEPTH.decals + 0.6);
+    const glow = this.scene.add.ellipse(x, y - gh, 70, 24, 0xffb347, 0.28).setStrokeStyle(2, 0xffd166, 0.9).setDepth(DEPTH.decals + 0.7);
+    const img = this.scene.add.image(x, y - gh - z, weaponTexture(w)).setScale(0.85).setAngle(-12);
+    this.items.push({ w, x, y, z: gh + z, gh, vz: 0, img, shadow, glow, t: Math.random() * 6 });
   }
 
   /** Livraison d'armes : plusieurs objets tombent d'un coup, sans tenir compte du maximum. */
@@ -150,7 +153,7 @@ export class Armory {
   pickup(f: Fighter, c: Combat): boolean {
     let best: Item | null = null, bestD = 60;
     for (const it of this.items) {
-      if (it.z > 30) continue;
+      if (it.z - it.gh > 30 || Math.abs(f.z - it.gh) > 40) continue;
       const d = floorDist(f.x, f.y, it.x, it.y);
       if (d < bestD) { best = it; bestD = d; }
     }
@@ -293,16 +296,17 @@ export class Armory {
     }
 
     for (const it of this.items) {
-      if (it.z > 0 || it.vz !== 0) {
+      if (it.z > it.gh || it.vz !== 0) {
         it.vz -= 1700 * dt;
-        it.z = Math.max(0, it.z + it.vz * dt);
-        if (it.z === 0) { if (it.vz < -300) { it.vz = -it.vz * 0.3; c.sfx('drop', it.x, 0.5); } else it.vz = 0; }
+        it.z = Math.max(it.gh, it.z + it.vz * dt);
+        if (it.z === it.gh) { if (it.vz < -300) { it.vz = -it.vz * 0.3; c.sfx('drop', it.x, 0.5); } else it.vz = 0; }
       }
       it.t += dt;
-      const bob = it.z === 0 ? Math.sin(it.t * 3) * 4 + 6 : 0;
+      const landed = it.z === it.gh;
+      const bob = landed ? Math.sin(it.t * 3) * 4 + 6 : 0;
       it.img.setPosition(it.x, it.y - it.z - bob - 10).setDepth(DEPTH.actors + it.y);
-      it.shadow.setScale(1 - Math.min(it.z, 400) / 500);
-      it.glow.setVisible(it.z === 0).setAlpha(0.5 + Math.sin(it.t * 5) * 0.3);
+      it.shadow.setScale(1 - Math.min(it.z - it.gh, 400) / 500);
+      it.glow.setVisible(landed).setAlpha(0.5 + Math.sin(it.t * 5) * 0.3);
     }
 
     // grenades
@@ -311,17 +315,18 @@ export class Armory {
       g.vz -= 1500 * dt;
       g.z += g.vz * dt;
       g.x += g.vx * dt; g.y += g.vy * dt;
-      if (!g.falling && g.z <= 0) {
-        if (onStage(g.x, g.y)) {
-          g.z = 0;
+      const gh = isFloor(g.x, g.y) ? groundAt(g.x, g.y).h : -Infinity;
+      if (!g.falling && g.z <= Math.max(gh, 0)) {
+        if (gh > -Infinity) {
+          g.z = gh;
           if (g.vz < -150) { g.vz = -g.vz * 0.4; c.sfx('tick', g.x); } else g.vz = 0;
           g.vx *= 0.6; g.vy *= 0.6;
         } else g.falling = true;
       }
       const blink = g.fuse < 0.6 ? Math.sin(clock * 50) > 0 : Math.sin(clock * 14) > 0;
-      g.img.setPosition(g.x, g.y - g.z - 12).setRotation(g.img.rotation + dt * 9).setDepth(g.falling && g.y < 260 ? DEPTH.behind : DEPTH.actors + g.y)
+      g.img.setPosition(g.x, g.y - g.z - 12).setRotation(g.img.rotation + dt * 9).setDepth(g.falling && isFloor(g.x, g.y + 60) ? DEPTH.behind : DEPTH.actors + g.y)
         .setTint(blink ? 0xff5a36 : 0xffffff);
-      g.shadow.setPosition(g.x, g.y).setVisible(!g.falling).setScale(1 - Math.min(g.z, 200) / 300);
+      g.shadow.setPosition(g.x, g.y - Math.max(gh, 0)).setVisible(!g.falling).setScale(1 - Math.min(g.z - Math.max(gh, 0), 200) / 300);
       if (g.fuse <= 0) this.explode(g, c);
     }
     this.grenades = this.grenades.filter((g) => g.fuse > 0);
@@ -372,21 +377,22 @@ export class Armory {
     g.img.destroy(); g.shadow.destroy();
     if (g.falling) { c.sfx('explosion', g.x, 0.35); return; }
     const { x, y } = g;
+    const sy = y - Math.max(g.z, 0); // à l'écran, à la hauteur du sol
     c.sfx('explosion', x);
     c.shake(0.03, 450);
-    const fire = this.scene.add.circle(x, y - 30, 30, 0xffd166, 1).setDepth(DEPTH.overlay - 3);
-    const ring = this.scene.add.ellipse(x, y, 60, 24).setStrokeStyle(6, 0xff8c42, 1).setDepth(DEPTH.decals + 0.8);
+    const fire = this.scene.add.circle(x, sy - 30, 30, 0xffd166, 1).setDepth(DEPTH.overlay - 3);
+    const ring = this.scene.add.ellipse(x, sy, 60, 24).setStrokeStyle(6, 0xff8c42, 1).setDepth(DEPTH.decals + 0.8);
     this.scene.tweens.add({ targets: fire, scale: 3.4, alpha: 0, duration: 320, ease: 'Cubic.easeOut', onComplete: () => fire.destroy() });
     this.scene.tweens.add({ targets: ring, scale: 4.2, alpha: 0, duration: 420, onComplete: () => ring.destroy() });
     for (let i = 0; i < 6; i++) {
-      const smoke = this.scene.add.circle(x + (Math.random() - 0.5) * 80, y - 20 - Math.random() * 40, 16 + Math.random() * 14, 0x3a3f55, 0.7).setDepth(DEPTH.overlay - 4);
+      const smoke = this.scene.add.circle(x + (Math.random() - 0.5) * 80, sy - 20 - Math.random() * 40, 16 + Math.random() * 14, 0x3a3f55, 0.7).setDepth(DEPTH.overlay - 4);
       this.scene.tweens.add({ targets: smoke, y: smoke.y - 90, scale: 2.2, alpha: 0, duration: 900 + Math.random() * 500, onComplete: () => smoke.destroy() });
     }
-    c.popText(x, y - 120, 'ドカーン', '#ff8c42');
+    c.popText(x, sy - 120, 'ドカーン', '#ff8c42');
     for (const o of c.fighters) {
       if (o.state !== 'alive') continue;
       const d = floorDist(x, y, o.x, o.y);
-      if (d < 62 && o.z < 80) { c.kill(o, { cause: 'grenade', killer: g.owner.pid, dirX: Math.sign(o.x - x) || 1 }); continue; }
+      if (d < 62 && Math.abs(o.z - g.z) < 80) { c.kill(o, { cause: 'grenade', killer: g.owner.pid, dirX: Math.sign(o.x - x) || 1 }); continue; }
       if (d < 150) {
         const k = 1 - d / 170;
         if (o.heldBy) continue;

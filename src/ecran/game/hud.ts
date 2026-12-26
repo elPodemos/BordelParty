@@ -1,7 +1,7 @@
 // Affichage par-dessus l'arène : chrono, annonces, commentaires et bandeau des joueurs.
 import Phaser from 'phaser';
 import { PLAYER_COLORS } from '../../shared/protocol';
-import { DEPTH, WORLD_H, WORLD_W } from './geometry';
+import { VIEW_H, VIEW_W } from './geometry';
 import type { Fighter } from './fighter';
 
 const FD = "'Reggae One', sans-serif";
@@ -19,16 +19,16 @@ export class Hud {
   private chips = new Map<string, { bg: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text; state: Phaser.GameObjects.Text }>();
 
   constructor(private scene: Phaser.Scene) {
-    this.timerBg = scene.add.graphics().setDepth(DEPTH.hud);
+    this.timerBg = scene.add.graphics().setDepth(100);
     this.timerBg.fillStyle(0x141a3a, 0.9).fillRoundedRect(18, 16, 150, 76, 12).lineStyle(2, 0xffb347).strokeRoundedRect(18, 16, 150, 76, 12);
-    this.timerLabel = scene.add.text(34, 24, 'TEMPS', { fontFamily: FB, fontSize: '13px', color: '#ffd9b0' }).setDepth(DEPTH.hud);
-    this.timerText = scene.add.text(34, 40, '3:00', { fontFamily: FD, fontSize: '38px', color: '#fff6e8' }).setDepth(DEPTH.hud);
-    this.banner = scene.add.text(WORLD_W / 2, 118, '', { fontFamily: FD, fontSize: '28px', color: '#fff6e8', backgroundColor: '#c8102e', padding: { x: 18, y: 8 } })
-      .setOrigin(0.5).setDepth(DEPTH.hud).setVisible(false);
+    this.timerLabel = scene.add.text(34, 24, 'TEMPS', { fontFamily: FB, fontSize: '13px', color: '#ffd9b0' }).setDepth(100);
+    this.timerText = scene.add.text(34, 40, '3:00', { fontFamily: FD, fontSize: '38px', color: '#fff6e8' }).setDepth(100);
+    this.banner = scene.add.text(VIEW_W / 2, 118, '', { fontFamily: FD, fontSize: '28px', color: '#fff6e8', backgroundColor: '#c8102e', padding: { x: 18, y: 8 } })
+      .setOrigin(0.5).setDepth(100).setVisible(false);
     this.eventText = scene.add.text(18, 100, '', { fontFamily: FB, fontSize: '15px', fontStyle: 'bold', color: '#141a3a', backgroundColor: '#ffb347', padding: { x: 10, y: 5 } })
-      .setDepth(DEPTH.hud).setVisible(false);
-    this.center = scene.add.text(WORLD_W / 2, WORLD_H / 2 - 40, '', { fontFamily: FD, fontSize: '120px', color: '#ffb347' })
-      .setOrigin(0.5).setStroke('#141a3a', 14).setDepth(DEPTH.hud).setVisible(false);
+      .setDepth(100).setVisible(false);
+    this.center = scene.add.text(VIEW_W / 2, VIEW_H / 2 - 40, '', { fontFamily: FD, fontSize: '120px', color: '#ffb347' })
+      .setOrigin(0.5).setStroke('#141a3a', 14).setDepth(100).setVisible(false);
   }
 
   setTimer(seconds: number, sudden: boolean): void {
@@ -67,14 +67,14 @@ export class Hud {
     const t = this.scene.add.text(22, 0, text, {
       fontFamily: FB, fontSize: '19px', fontStyle: 'bold', color: '#141a3a', backgroundColor: '#fff6e8',
       padding: { x: 12, y: 7 }, wordWrap: { width: 560 },
-    }).setDepth(DEPTH.hud);
+    }).setDepth(100);
     this.feed.push({ text: t, t: 7 });
     while (this.feed.length > 3) this.feed.shift()!.text.destroy();
     this.layoutFeed();
   }
 
   private layoutFeed(): void {
-    let y = WORLD_H - 62;
+    let y = VIEW_H - 62;
     for (let i = this.feed.length - 1; i >= 0; i--) {
       const it = this.feed[i];
       y -= it.text.height + 6;
@@ -97,15 +97,15 @@ export class Hud {
   private updateChips(fighters: Fighter[]): void {
     const n = fighters.length;
     if (!n) return;
-    const gap = 8, w = Math.min(150, (WORLD_W - 40 - gap * (n - 1)) / n), y = WORLD_H - 50;
-    const x0 = (WORLD_W - (w * n + gap * (n - 1))) / 2;
+    const gap = 8, w = Math.min(150, (VIEW_W - 40 - gap * (n - 1)) / n), y = VIEW_H - 50;
+    const x0 = (VIEW_W - (w * n + gap * (n - 1))) / 2;
     fighters.forEach((f, i) => {
       let c = this.chips.get(f.pid);
       if (!c) {
         c = {
-          bg: this.scene.add.graphics().setDepth(DEPTH.hud),
-          name: this.scene.add.text(0, 0, f.name, { fontFamily: FB, fontSize: '15px', fontStyle: 'bold', color: '#fff6e8' }).setDepth(DEPTH.hud),
-          state: this.scene.add.text(0, 0, '', { fontFamily: FB, fontSize: '12px', color: '#06d6a0' }).setDepth(DEPTH.hud),
+          bg: this.scene.add.graphics().setDepth(100),
+          name: this.scene.add.text(0, 0, f.name, { fontFamily: FB, fontSize: '15px', fontStyle: 'bold', color: '#fff6e8' }).setDepth(100),
+          state: this.scene.add.text(0, 0, '', { fontFamily: FB, fontSize: '12px', color: '#06d6a0' }).setDepth(100),
         };
         this.chips.set(f.pid, c);
       }
@@ -119,5 +119,26 @@ export class Hud {
       const kills = f.kills ? ` · ${f.kills} kill${f.kills > 1 ? 's' : ''}` : '';
       c.state.setPosition(x + 26, y + 21).setText((ghost ? 'FANTÔME' : `${Math.round(f.dmg)} %`) + kills).setColor(ghost ? '#c9d2ee' : '#06d6a0');
     });
+  }
+}
+
+/** Scène posée par-dessus l'arène, sans zoom ni défilement : l'interface y vit. */
+export class HudScene extends Phaser.Scene {
+  constructor() { super({ key: 'hud', active: true }); }
+  create(): void { this.scene.bringToTop(); }
+
+  /** Assombrit les bords de l'écran : l'œil va au centre, et ça fait plus « nuit ». */
+  vignette(): void {
+    if (!this.textures.exists('vignette')) {
+      const c = this.textures.createCanvas('vignette', VIEW_W, VIEW_H)!;
+      const ctx = c.getContext();
+      const grd = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.35, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+      grd.addColorStop(0, 'rgba(7,5,13,0)');
+      grd.addColorStop(1, 'rgba(7,5,13,0.78)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      c.refresh();
+    }
+    this.add.image(0, 0, 'vignette').setOrigin(0).setDepth(-5);
   }
 }
