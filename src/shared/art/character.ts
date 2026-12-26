@@ -124,7 +124,8 @@ function hairBack(cx: number, cy: number, r: number, tip: string): string {
 }
 
 function hairFront(cx: number, cy: number, r: number): string {
-  return el('path', { d: `M ${f1(cx - r * 1.02)} ${f1(cy - r * 0.1)} a ${f1(r * 1.02)} ${f1(r * 1.02)} 0 0 1 ${f1(2.04 * r)} 0 l -5 8 l -6 -9 l -6 12 l -7 -11 l -6 12 l -7 -12 l -5 10 l -6 -9 z`, fill: '#1c1a2b', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' });
+  // frange en pointes, au-dessus des yeux pour garder le regard lisible même en petit
+  return el('path', { d: `M ${f1(cx - r * 1.02)} ${f1(cy - r * 0.34)} a ${f1(r * 1.02)} ${f1(r * 1.02)} 0 0 1 ${f1(2.04 * r)} 0 l -5 6 l -6 -6 l -6 8 l -7 -8 l -6 8 l -7 -8 l -5 7 l -6 -7 z`, fill: '#1c1a2b', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' });
 }
 
 function accessory(kind: AccessoryId, cx: number, cy: number, r: number): string {

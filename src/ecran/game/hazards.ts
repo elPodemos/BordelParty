@@ -81,7 +81,7 @@ type CrushPhase = 'idle' | 'warn' | 'fall' | 'hold' | 'rise';
 
 class Crusher {
   private phase: CrushPhase = 'idle';
-  private t = 3.5;
+  private t = 9;     // un peu de répit au début de la manche
   private tx = 0; private ty = 0; private th = 0; // cible et hauteur du sol visé
   private block: Phaser.GameObjects.Image;
   private chain: Phaser.GameObjects.Graphics;
@@ -104,7 +104,7 @@ class Crusher {
         if (this.t <= 0) this.aim(arena);
         break;
       case 'warn': {
-        const k = 1 - this.t / 1.3;
+        const k = 1 - this.t / 1.5;
         this.warn.setScale(0.5 + k * 0.5).setAlpha(0.4 + 0.6 * Math.abs(Math.sin(arena.clock * 12)));
         this.mark.setPosition(this.tx, this.ty - this.th - 300 + Math.sin(arena.clock * 10) * 6);
         if (this.t <= 0) { this.phase = 'fall'; this.t = 0.12; this.h = 420; this.show(true); }
@@ -119,7 +119,7 @@ class Crusher {
         break;
       case 'rise':
         this.h = 420 * (1 - this.t / 0.45);
-        if (this.t <= 0) { this.show(false); this.phase = 'idle'; this.t = arena.sudden ? 1.2 : 2.8; }
+        if (this.t <= 0) { this.show(false); this.phase = 'idle'; this.t = arena.sudden ? 1.4 : 3.8; }
         break;
     }
     if (this.phase === 'fall' || this.phase === 'hold' || this.phase === 'rise') {
@@ -140,7 +140,7 @@ class Crusher {
     }
     this.th = Math.max(0, groundAt(this.tx, this.ty).h);
     this.phase = 'warn';
-    this.t = 1.3;
+    this.t = 1.5;
     arena.sfx('warn', this.tx);
     this.warn.setPosition(this.tx, this.ty - this.th).setVisible(true);
     this.mark.setVisible(true);
@@ -175,7 +175,7 @@ export const SAW_LANES = [760, 1100];
 
 class Trapdoors {
   phase: TrapPhase = 'closed';
-  private t = 7;
+  private t = 12;
   private gfx: Phaser.GameObjects.Graphics;
   private lever: Phaser.GameObjects.Container;
   private handle: Phaser.GameObjects.Rectangle;
@@ -216,7 +216,7 @@ class Trapdoors {
     this.t -= dt;
     this.leverCd = Math.max(0, this.leverCd - dt);
     if (this.t <= 0) {
-      if (this.phase === 'closed') { this.phase = 'warn'; this.t = 1.2; arena.sfx('trapWarn'); }
+      if (this.phase === 'closed') { this.phase = 'warn'; this.t = 1.5; arena.sfx('trapWarn'); }
       else if (this.phase === 'warn') { this.phase = 'open'; this.t = 2.4; arena.shake(0.004, 120); arena.sfx('trapOpen'); }
       else { this.phase = 'closed'; this.t = arena.sudden ? 3.5 : 7.5; }
     }

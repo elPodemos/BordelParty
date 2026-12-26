@@ -3,6 +3,8 @@ import Phaser from 'phaser';
 import { PLAYER_COLORS } from '../../shared/protocol';
 import { VIEW_H, VIEW_W } from './geometry';
 import type { Fighter } from './fighter';
+import { rigKey } from './rig';
+import { weaponTexture } from './weapons';
 
 const FD = "'Reggae One', sans-serif";
 const FB = "'Zen Maru Gothic', sans-serif";
@@ -13,16 +15,21 @@ export class Hud {
   private timerText: Phaser.GameObjects.Text;
   private banner: Phaser.GameObjects.Text;
   private bannerT = 0;
+  private lastSec = -1;
+  private suddenT = 0;
   private center: Phaser.GameObjects.Text;
   private eventText: Phaser.GameObjects.Text;
   private feed: { text: Phaser.GameObjects.Text; t: number }[] = [];
-  private chips = new Map<string, { bg: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text; state: Phaser.GameObjects.Text }>();
+  private chips = new Map<string, {
+    bg: Phaser.GameObjects.Graphics; head: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text;
+    dmg: Phaser.GameObjects.Text; kills: Phaser.GameObjects.Text; weapon: Phaser.GameObjects.Image; lastDmg: number; lastState: string;
+  }>();
 
   constructor(private scene: Phaser.Scene) {
     this.timerBg = scene.add.graphics().setDepth(100);
     this.timerBg.fillStyle(0x141a3a, 0.9).fillRoundedRect(18, 16, 150, 76, 12).lineStyle(2, 0xffb347).strokeRoundedRect(18, 16, 150, 76, 12);
     this.timerLabel = scene.add.text(34, 24, 'TEMPS', { fontFamily: FB, fontSize: '13px', color: '#ffd9b0' }).setDepth(100);
-    this.timerText = scene.add.text(34, 40, '3:00', { fontFamily: FD, fontSize: '38px', color: '#fff6e8' }).setDepth(100);
+    this.timerText = scene.add.text(93, 62, '3:00', { fontFamily: FD, fontSize: '38px', color: '#fff6e8' }).setOrigin(0.5).setDepth(100);
     this.banner = scene.add.text(VIEW_W / 2, 118, '', { fontFamily: FD, fontSize: '28px', color: '#fff6e8', backgroundColor: '#c8102e', padding: { x: 18, y: 8 } })
       .setOrigin(0.5).setDepth(100).setVisible(false);
     this.eventText = scene.add.text(18, 100, '', { fontFamily: FB, fontSize: '15px', fontStyle: 'bold', color: '#141a3a', backgroundColor: '#ffb347', padding: { x: 10, y: 5 } })
@@ -35,9 +42,16 @@ export class Hud {
     if (sudden) {
       this.timerLabel.setText('MORT SUBITE').setColor('#ff8c8c');
       this.timerText.setText('∞').setColor('#ff5a36');
+      this.timerText.setScale(1 + Math.max(0, Math.sin((this.suddenT += 1 / 60) * 8)) * 0.12);
       return;
     }
     const s = Math.max(0, Math.ceil(seconds));
+    if (s !== this.lastSec && s <= 10 && s > 0) {
+      // les dernières secondes battent comme un tambour
+      this.timerText.setScale(1.35);
+      this.scene.tweens.add({ targets: this.timerText, scale: 1, duration: 300, ease: 'Quad.easeOut' });
+    }
+    this.lastSec = s;
     this.timerText.setText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`).setColor(s <= 10 ? '#ff5a36' : '#fff6e8');
   }
 
@@ -74,7 +88,7 @@ export class Hud {
   }
 
   private layoutFeed(): void {
-    let y = VIEW_H - 62;
+    let y = VIEW_H - 72;
     for (let i = this.feed.length - 1; i >= 0; i--) {
       const it = this.feed[i];
       y -= it.text.height + 6;
@@ -97,27 +111,71 @@ export class Hud {
   private updateChips(fighters: Fighter[]): void {
     const n = fighters.length;
     if (!n) return;
-    const gap = 8, w = Math.min(150, (VIEW_W - 40 - gap * (n - 1)) / n), y = VIEW_H - 50;
+    const gap = 8, w = Math.min(156, (VIEW_W - 40 - gap * (n - 1)) / n), h = 56, y = VIEW_H - h - 8;
     const x0 = (VIEW_W - (w * n + gap * (n - 1))) / 2;
     fighters.forEach((f, i) => {
       let c = this.chips.get(f.pid);
+      const col = Phaser.Display.Color.HexStringToColor(PLAYER_COLORS[f.color]).color;
       if (!c) {
+        const sc = this.scene;
         c = {
-          bg: this.scene.add.graphics().setDepth(100),
-          name: this.scene.add.text(0, 0, f.name, { fontFamily: FB, fontSize: '15px', fontStyle: 'bold', color: '#fff6e8' }).setDepth(100),
-          state: this.scene.add.text(0, 0, '', { fontFamily: FB, fontSize: '12px', color: '#06d6a0' }).setDepth(100),
+          bg: sc.add.graphics().setDepth(100),
+          head: sc.add.image(0, 0, rigKey(f, 'head-calm')).setDepth(101).setScale(0.19),
+          name: sc.add.text(0, 0, f.name, { fontFamily: FB, fontSize: '13px', fontStyle: 'bold', color: PLAYER_COLORS[f.color] }).setDepth(101).setStroke('#141a3a', 3),
+          dmg: sc.add.text(0, 0, '0%', { fontFamily: FD, fontSize: '24px', color: '#fff6e8' }).setDepth(101).setStroke('#141a3a', 5).setOrigin(0, 0.5),
+          kills: sc.add.text(0, 0, '', { fontFamily: FB, fontSize: '13px', fontStyle: 'bold', color: '#ffd166' }).setDepth(101).setOrigin(1, 0),
+          weapon: sc.add.image(0, 0, 'w-batte').setDepth(101).setScale(0.38).setVisible(false),
+          lastDmg: 0, lastState: '',
         };
         this.chips.set(f.pid, c);
       }
       const x = x0 + i * (w + gap);
-      const ghost = f.state === 'ghost' || f.state === 'dead';
-      c.bg.clear().fillStyle(0x141a3a, ghost ? 0.7 : 0.92).fillRoundedRect(x, y, w, 40, 10)
-        .lineStyle(2, Phaser.Display.Color.HexStringToColor(PLAYER_COLORS[f.color]).color, ghost ? 0.4 : 1).strokeRoundedRect(x, y, w, 40, 10)
-        .fillStyle(Phaser.Display.Color.HexStringToColor(PLAYER_COLORS[f.color]).color, ghost ? 0.4 : 1).fillCircle(x + 14, y + 20, 6);
-      c.name.setPosition(x + 26, y + 3).setAlpha(ghost ? 0.6 : 1);
-      if (c.name.width > w - 32) c.name.setCrop(0, 0, w - 32, 30);
-      const kills = f.kills ? ` · ${f.kills} kill${f.kills > 1 ? 's' : ''}` : '';
-      c.state.setPosition(x + 26, y + 21).setText((ghost ? 'FANTÔME' : `${Math.round(f.dmg)} %`) + kills).setColor(ghost ? '#c9d2ee' : '#06d6a0');
+      const out = f.state === 'ghost' || f.state === 'dead' || f.state === 'falling';
+      const d = Math.round(f.dmg);
+      // la couleur des dégâts passe du blanc au rouge sang
+      const heat = Math.min(1, d / 150);
+      const C = Phaser.Display.Color;
+      const [c0, c1, k] = heat < 0.5 ? [0xfff6e8, 0xffb347, heat * 2] : [0xffb347, 0xff2a3c, (heat - 0.5) * 2];
+      const dcol = C.Interpolate.ColorWithColor(C.ValueToColor(c0), C.ValueToColor(c1), 100, Math.round(k * 100));
+
+      c.bg.clear()
+        .fillStyle(0x141a3a, out ? 0.6 : 0.92).fillRoundedRect(x, y, w, h, 12)
+        .fillStyle(col, out ? 0.3 : 1).fillRoundedRect(x, y, 6, h, { tl: 12, bl: 12, tr: 0, br: 0 })
+        .lineStyle(2, col, out ? 0.35 : 0.9).strokeRoundedRect(x, y, w, h, 12);
+      if (f.stun > 0 && !out) c.bg.lineStyle(3, 0xffd166, 0.9).strokeRoundedRect(x, y, w, h, 12);
+
+      const mood = f.state === 'alive' ? (f.stun > 0 || f.heldBy || f.burn > 0 ? 'head-hurt' : d > 100 ? 'head-angry' : 'head-calm') : 'head-hurt';
+      const hk = rigKey(f, mood as 'head-calm');
+      if (c.head.texture.key !== hk && this.scene.textures.exists(hk)) c.head.setTexture(hk);
+      c.head.setPosition(x + 30, y + h / 2 + 4).setAlpha(out ? 0.45 : 1);
+      if (out) c.head.setTint(0x8fa0d0); else if (f.burn > 0) c.head.setTint(0xff9a6a); else c.head.clearTint();
+
+      const tx = x + 56;
+      c.name.setPosition(tx, y + 5).setAlpha(out ? 0.6 : 1);
+      if (c.name.width > w - 62) c.name.setCrop(0, 0, w - 62, 30);
+      const state = out ? 'out' : 'in';
+      if (out) {
+        c.dmg.setText(f.state === 'ghost' ? 'おばけ' : '✝').setColor('#c9d2ee').setFontSize(18);
+      } else {
+        if (d !== c.lastDmg || state !== c.lastState) c.dmg.setText(`${d}%`).setColor(Phaser.Display.Color.RGBToString(dcol.r, dcol.g, dcol.b)).setFontSize(24);
+        if (d >= c.lastDmg + 3) {
+          // ça tape : le chiffre saute
+          this.scene.tweens.killTweensOf(c.dmg);
+          c.dmg.setScale(1.45);
+          this.scene.tweens.add({ targets: c.dmg, scale: 1, duration: 220, ease: 'Back.easeOut' });
+        }
+      }
+      if (d >= c.lastDmg + 3 || d < c.lastDmg || state !== c.lastState) c.lastDmg = d;
+      c.lastState = state;
+      const shake = !out && f.flash > 0 ? (Math.random() - 0.5) * 6 : 0;
+      c.dmg.setPosition(tx + shake, y + 36);
+      c.kills.setPosition(x + w - 8, y + 6).setText(f.kills ? `☠${f.kills}` : '');
+      const wt = f.weapon && !out ? weaponTexture(f.weapon) : null;
+      c.weapon.setVisible(!!wt);
+      if (wt) {
+        if (c.weapon.texture.key !== wt) c.weapon.setTexture(wt);
+        c.weapon.setPosition(x + w - 26, y + 38);
+      }
     });
   }
 }

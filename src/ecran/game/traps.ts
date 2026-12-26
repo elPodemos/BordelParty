@@ -234,7 +234,7 @@ class FireWheel {
 interface Shell { x: number; y: number; t: number; color: number }
 
 class Fireworks {
-  private wait = 12;
+  private wait = 20;
   private shells: Shell[] = [];
   private g: Phaser.GameObjects.Graphics;
 
@@ -245,8 +245,8 @@ class Fireworks {
   update(dt: number, a: Arena): void {
     this.wait -= dt;
     if (this.wait <= 0) {
-      this.wait = a.sudden ? 7 : 13;
-      const n = 3 + Math.floor(Math.random() * 3);
+      this.wait = a.sudden ? 8 : 16;
+      const n = 3 + Math.floor(Math.random() * 2);
       const colors = [0xff3b6b, 0xffd166, 0x7fd4ff, 0xb48cff, 0x7dff9a];
       for (let i = 0; i < n; i++) {
         // un sur deux vise quelqu'un dans la cour
@@ -414,7 +414,7 @@ class SpikeWall {
   private readonly bottom = 1300;
   private y = this.top;
   private phase: 'idle' | 'warn' | 'push' | 'hold' | 'back' = 'idle';
-  private t = 14;
+  private t = 18;
   private g: Phaser.GameObjects.Graphics;
 
   constructor(scene: Phaser.Scene) {
@@ -670,7 +670,7 @@ class River {
 interface Bamboo { bx: number; y: number; dir: 1 | -1; t: number; done: boolean }
 
 class BambooGrove {
-  private wait = 6;
+  private wait = 10;
   private falls: Bamboo[] = [];
   private g: Phaser.GameObjects.Graphics;
   private readonly LEN = 300;
@@ -735,7 +735,7 @@ class BambooGrove {
 interface Geyser { x: number; y: number; t: number; phase: 'idle' | 'warn' | 'erupt'; hit: Set<string> }
 
 class Onsen {
-  private gs: Geyser[] = [[1955, 1380], [2340, 1380], [2140, 1470]].map(([x, y], i) => ({ x, y, t: 4 + i * 2.5, phase: 'idle' as const, hit: new Set<string>() }));
+  private gs: Geyser[] = [[1955, 1380], [2340, 1380], [2140, 1470]].map(([x, y], i) => ({ x, y, t: 8 + i * 2.5, phase: 'idle' as const, hit: new Set<string>() }));
   private g: Phaser.GameObjects.Graphics;
   private steamT = 0;
 
