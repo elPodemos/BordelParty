@@ -29,6 +29,26 @@ const ALONE: Record<DeathCause, string[]> = {
     '{v} a gardé sa grenade un peu trop longtemps. On retrouvera des bouts jusqu’au Nouvel An.',
     'La grenade de {v} lui revient en pleine figure. Le karma, version explosive.',
   ],
+  hache: [
+    'La hache-pendule a coupé {v} en deux. Proprement, au moins.',
+    '{v} a voulu passer sous la hache. Timing raté, corps raté.',
+  ],
+  pics: [
+    'Le mur de pics a transformé {v} en brochette. Yakitori !',
+    '{v} n’a pas couru assez vite. Le mur, si.',
+  ],
+  bambou: [
+    'Un bambou est tombé sur {v}. La nature reprend ses droits.',
+    'Écrasement de {v} par un bambou. Les pandas sont jaloux.',
+  ],
+  feu: [
+    '{v} est maintenant croustillant. Odeur de barbecue sur tout le sanctuaire.',
+    'Il ne reste de {v} qu’un petit tas de cendres. Fumant.',
+  ],
+  ebouillante: [
+    '{v} a pris un bain bien trop chaud. Cuisson à point.',
+    'Les sources chaudes ont cuit {v} comme un œuf onsen.',
+  ],
   noyade: [
     '{v} a voulu nager avec les carpes. Les carpes avaient faim.',
     'Plouf. {v} découvre que l’eau du sanctuaire n’est pas bénite.',
@@ -69,6 +89,22 @@ const KILLED: Record<DeathCause, string[]> = {
     '{k} a offert une grenade à {v}. Petit cadeau, gros effet.',
     'La grenade de {k} a éparpillé {v} aux quatre coins du matsuri.',
     '{k} et sa grenade ont fait de {v} un feu d’artifice. En avance pour le Nouvel An.',
+  ],
+  hache: [
+    '{k} a poussé {v} sous la hache-pendule. Deux moitiés pour le prix d’une.',
+  ],
+  pics: [
+    '{k} a plaqué {v} contre le mur de pics. Yakitori maison.',
+  ],
+  bambou: [
+    '{k} a servi {v} au bambou. Écrasement garanti.',
+  ],
+  feu: [
+    '{k} a fait griller {v}. Quelqu’un a des chamallows ?',
+    'Barbecue offert par {k}, avec {v} comme brochette.',
+  ],
+  ebouillante: [
+    '{k} a plongé {v} dans les sources bouillantes. Bon appétit.',
   ],
   noyade: [
     '{k} a jeté {v} à l’eau. Bon appétit les carpes.',

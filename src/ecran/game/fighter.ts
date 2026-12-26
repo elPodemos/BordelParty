@@ -43,6 +43,7 @@ export interface Fighter {
   ammo: number;              // utilisations restantes (secondes d'essence pour la tronçonneuse)
   revving: boolean;          // tronçonneuse en marche
   weaponCd: number;
+  burn: number;              // en feu (secondes restantes)
 
   root: Phaser.GameObjects.Container;
   shadow: Phaser.GameObjects.Ellipse;
@@ -65,4 +66,8 @@ export interface Arena {
   announce(text: string): void;
   /** Bruitage, placé à gauche ou à droite selon x. */
   sfx(name: Sfx, x?: number, vol?: number): void;
+  /** Projection par un piège. by : joueur à qui attribuer un éventuel kill. */
+  knock(f: Fighter, dx: number, dy: number, dmg: number, base: number, by?: string | null, vz?: number): void;
+  bleed(x: number, y: number, n: number): void;
+  ignite(f: Fighter, secs: number, by?: string | null): void;
 }

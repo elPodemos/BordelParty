@@ -24,9 +24,19 @@ Tous les sons et la musique sont générés par le navigateur ; la voix est la s
 
 - **Joystick** : se déplacer. **Saut**, **Dash** (bouscule ceux qu'on traverse).
 - **Coup** : frapper, ou utiliser l'arme en main (maintenir pour la tronçonneuse).
-- **Agir** : ramasser une arme, attraper un joueur puis le lancer, tirer le levier des trappes.
+- **Agir** : ramasser une arme, attraper un joueur puis le lancer, actionner un levier, le gong ou le bouton du stand de tir.
 - Toutes les 20 à 35 secondes, un événement secoue l'arène : vent divin, saké renversé (ça glisse), pleine lune (gravité faible), pluie de lanternes en feu, livraison d'armes.
-- Mort, on devient fantôme : **Coup** pousse les vivants, **Agir** près du levier ouvre les trappes.
+- Mort, on devient fantôme : **Coup** pousse les vivants, **Agir** actionne les leviers, le gong et le bouton.
+
+## Les pièges du Sanctuaire
+
+- **Véranda** : la hache-pendule balaie la bande marquée ; le gong (ou le temps) lance la roue de feu.
+- **Cour** : scies sur rail, presse, trappes et leur levier, feux d'artifice (cercles d'alerte), parade du dragon de papier.
+- **Allée des stands** : le mur de pics avance jusqu'au bout de l'allée (montez sur un stand ou fuyez dans la cour) ; le bouton « TIR » arrose la zone de bouchons.
+- **Rivière** : les carpes sautent sur ceux qui traînent sur les ponts ; le levier « PONTS » les fait s'effondrer quelques secondes.
+- **Bosquet** : des bambous tombent sur la bande qui clignote.
+- **Onsen** : les geysers projettent en l'air ; le bassin est bouillant.
+- En feu, on prend des dégâts jusqu'à la carbonisation.
 
 ## En ligne (GitHub Pages)
 

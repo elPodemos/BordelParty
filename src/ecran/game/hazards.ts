@@ -2,6 +2,9 @@
 import Phaser from 'phaser';
 import { DEPTH, floorDist, groundAt, randomFloorPoint } from './geometry';
 import type { Arena, Fighter } from './fighter';
+import type { DeathCause } from '../../shared/protocol';
+import type { Stage } from './stage';
+import { Traps, type Usable } from './traps';
 import { audio } from '../audio/engine';
 
 function makeTextures(scene: Phaser.Scene): void {
@@ -276,8 +279,10 @@ export class Hazards {
   private saws: Saw[];
   private crusher: Crusher;
   readonly traps: Trapdoors;
+  private more: Traps;
+  private usables: Usable[];
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, stage: Stage) {
     makeTextures(scene);
     const g = scene.add.graphics().setDepth(DEPTH.groove);
     const l = 620, r = 2180;
@@ -290,6 +295,12 @@ export class Hazards {
     this.saws = [new Saw(scene, SAW_LANES[0], l, r, true, 280), new Saw(scene, SAW_LANES[1], l, r, false, 320)];
     this.crusher = new Crusher(scene);
     this.traps = new Trapdoors(scene);
+    this.more = new Traps(scene, stage);
+    const lever = this.traps.leverPos;
+    this.usables = [
+      { ...lever, h: 0, verb: 'tiré le levier des trappes', use: (pid, a) => this.traps.pull(pid, a) },
+      ...this.more.usables,
+    ];
   }
 
   startSudden(): void {
@@ -305,10 +316,29 @@ export class Hazards {
     audio.loop('saw', active.length * (arena.sudden ? 0.05 : 0.035), pan);
     this.crusher.update(dt, arena);
     this.traps.update(dt, arena);
+    this.more.update(dt, arena);
   }
 
-  /** Le levier est-il à portée de (x, y) ? */
-  nearLever(f: Fighter): boolean {
-    return floorDist(f.x, f.y, this.traps.leverPos.x, this.traps.leverPos.y) < 80;
+  /**
+   * « Agir » près d'un levier, du gong ou d'un bouton. null : rien à portée ;
+   * '' : à portée mais pas prêt ; sinon ce qui a été fait (pour le commentateur).
+   */
+  interact(f: Fighter, arena: Arena, ghost: boolean): string | null {
+    let near: string | null = null;
+    for (const u of this.usables) {
+      if (floorDist(f.x, f.y, u.x, u.y) > 80) continue;
+      if (!ghost && Math.abs(Math.max(0, groundAt(f.x, f.y).h) - u.h) > 30) continue;
+      if (u.use(f.pid, arena)) return u.verb;
+      near = '';
+    }
+    return near;
+  }
+
+  /** Le joueur qui a déclenché le piège responsable de cette mort, s'il y en a un. */
+  blame(cause: DeathCause, victim: string, clock: number, arena: Arena): string | undefined {
+    const p = this.traps.puller;
+    if (cause === 'trappe' && p && clock - p.t < 4 && p.pid !== victim) return p.pid;
+    const b = this.more.blame(cause, arena);
+    return b !== victim ? b : undefined;
   }
 }

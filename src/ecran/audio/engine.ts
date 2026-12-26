@@ -7,7 +7,8 @@ export type Sfx =
   | 'crush' | 'warn' | 'trapWarn' | 'trapOpen' | 'lever'
   | 'beep' | 'go' | 'sudden' | 'win'
   | 'shotgun' | 'explosion' | 'harpoon' | 'pickup' | 'drop' | 'ghost' | 'push' | 'break' | 'tick'
-  | 'event' | 'fire' | 'whistle' | 'splash';
+  | 'event' | 'fire' | 'whistle' | 'splash'
+  | 'gong' | 'creak' | 'crack' | 'cork' | 'rocket' | 'firework' | 'geyser' | 'bamboo' | 'rumble' | 'roar' | 'swing' | 'button';
 
 export type MusicMode = 'off' | 'lobby' | 'fight' | 'sudden';
 export type LoopId = 'saw' | 'chainsaw' | 'wind';
@@ -311,6 +312,55 @@ class AudioEngine {
         this.noise(o, 'bandpass', 700, 2600, t, 0.5, 0.9, 0.8, 0.005);
         this.noise(o, 'lowpass', 900, 200, t, 0.3, 0.6);
         for (let i = 0; i < 5; i++) this.tone(o, 'sine', 600 + Math.random() * 900, 1400 + Math.random() * 800, t + 0.15 + i * 0.07, 0.06, 0.12);
+        break;
+      case 'gong':
+        for (const [f, v, d] of [[110, 0.7, 3], [166, 0.45, 2.6], [237, 0.3, 2.2], [331, 0.2, 1.8], [452, 0.12, 1.4]] as const) this.tone(o, 'sine', f, f * 0.99, t, d, v, 0.008);
+        this.noise(o, 'lowpass', 800, 200, t, 0.2, 0.5);
+        break;
+      case 'creak':
+        for (let i = 0; i < 4; i++) this.tone(o, 'sawtooth', 160 + Math.random() * 80, 90, t + i * 0.09, 0.12, 0.12);
+        break;
+      case 'crack':
+        this.noise(o, 'highpass', 1500, 500, t, 0.25, 0.9, 0.7, 0.001);
+        for (let i = 0; i < 5; i++) this.noise(o, 'bandpass', 600 + Math.random() * 1500, 300, t + i * 0.05, 0.06, 0.6, 3);
+        this.tone(o, 'sine', 90, 40, t, 0.3, 0.6);
+        break;
+      case 'cork':
+        this.noise(o, 'bandpass', 1800, 900, t, 0.05, 0.9, 2, 0.001);
+        this.tone(o, 'sine', 900, 300, t, 0.06, 0.3);
+        break;
+      case 'rocket':
+        this.noise(o, 'bandpass', 600, 4000, t, 0.7, 0.5, 2, 0.05);
+        break;
+      case 'firework':
+        this.noise(o, 'lowpass', 2000, 200, t, 0.5, 0.9, 0.7, 0.002);
+        for (let i = 0; i < 14; i++) this.noise(o, 'highpass', 4000, 4000, t + 0.1 + Math.random() * 0.8, 0.02, 0.3);
+        break;
+      case 'geyser':
+        this.noise(o, 'highpass', 800, 2500, t, 1.2, 0.7, 0.6, 0.05);
+        this.noise(o, 'lowpass', 500, 300, t, 1.0, 0.5);
+        break;
+      case 'bamboo':
+        this.noise(o, 'bandpass', 400, 1600, t, 0.4, 0.4, 1, 0.1);
+        this.tone(o, 'triangle', 300, 200, t + 0.45, 0.12, 0.6);
+        this.tone(o, 'triangle', 420, 260, t + 0.5, 0.1, 0.4);
+        this.noise(o, 'lowpass', 900, 200, t + 0.45, 0.2, 0.7);
+        break;
+      case 'rumble':
+        this.noise(o, 'lowpass', 220, 120, t, 1.2, 0.8, 1, 0.1);
+        this.tone(o, 'sawtooth', 45, 40, t, 1.2, 0.18, 0.1);
+        break;
+      case 'roar':
+        for (let i = 0; i < 6; i++) this.drum(o, t + i * 0.12, 0.8);
+        this.tone(o, 'sawtooth', 110, 70, t, 0.9, 0.2, 0.05);
+        this.tone(o, 'square', 330, 220, t + 0.1, 0.6, 0.06, 0.05);
+        break;
+      case 'swing':
+        this.noise(o, 'bandpass', 300, 1200, t, 0.45, 0.6, 2, 0.15);
+        break;
+      case 'button':
+        this.tone(o, 'square', 700, 700, t, 0.05, 0.2);
+        this.tone(o, 'square', 1050, 1050, t + 0.06, 0.08, 0.2);
         break;
       case 'whistle':
         this.tone(o, 'sine', 1800, 700, t, 0.5, 0.12, 0.03);

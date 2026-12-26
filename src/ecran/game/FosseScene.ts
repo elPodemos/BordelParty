@@ -94,7 +94,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     this.stage = new Stage(this);
     this.gore = new Gore(this);
-    this.hazards = new Hazards(this);
+    this.hazards = new Hazards(this, this.stage);
     this.hud = new Hud(hudScene);
     this.armory = new Armory(this);
     this.arenaEvents = new ArenaEvents(this, hudScene);
@@ -176,7 +176,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
       holding: null, heldBy: null, grabT: 0, escape: 0,
       fallT: 0, fallCause: 'chute', fallHole: false,
       deadT: 0, diedAt: 0, cause: null, kills: 0, ghostCd: 0, flash: 0,
-      weapon: null, ammo: 0, revving: false, weaponCd: 0,
+      weapon: null, ammo: 0, revving: false, weaponCd: 0, burn: 0,
       root, shadow, sprite, label, veil, weaponImg,
     };
   }
@@ -372,7 +372,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
       }
       if (pressed & BTN.interact) {
         if (f.holding) this.throwHeld(f, inp);
-        else if (this.hazards.nearLever(f)) this.pullLever(f);
+        else if (this.useSwitch(f, false)) { /* levier, gong, bouton */ }
         else if (!this.armory.pickup(f, this)) this.tryGrab(f);
       }
     }
@@ -417,7 +417,16 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     const kind = g.region?.kind;
     if (g.h === -Infinity && f.z <= 0) this.startFall(f, 'chute', false);
-    else if ((kind === 'water' || kind === 'onsen') && f.z <= g.h + 4) this.startFall(f, 'noyade', true);
+    else if (kind === 'water' && f.z <= g.h + 4) this.startFall(f, 'noyade', true);
+    else if (kind === 'onsen' && f.z <= g.h + 4) this.startFall(f, 'ebouillante', true);
+
+    // en feu : on brûle, l'eau éteint, et au-delà d'un certain point on finit carbonisé
+    if (f.burn > 0 && f.state === 'alive') {
+      f.burn = Math.max(0, f.burn - dt);
+      f.dmg += 9 * dt;
+      if (Math.random() < dt * 30) this.flame(f);
+      if (f.dmg >= 160) this.kill(f, { cause: 'feu' });
+    }
   }
 
   private stepFalling(f: Fighter, dt: number): void {
@@ -438,7 +447,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (Math.abs(inp.x) > 0.15) f.facing = inp.x > 0 ? 1 : -1;
     const floorH = Math.max(0, groundAt(f.x, f.y).h);
     f.z += (floorH + 24 + Math.sin(this.clock * 3 + f.color) * 8 - f.z) * Math.min(1, dt * 6);
-    if (pressed & BTN.interact && this.hazards.nearLever(f)) { this.pullLever(f); return; }
+    if (pressed & BTN.interact && this.useSwitch(f, true)) return;
     if (pressed & (BTN.punch | BTN.interact | BTN.dash) && f.ghostCd === 0) this.ghostPush(f);
   }
 
@@ -518,7 +527,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
     let depth = DEPTH.actors + f.y;
     if (f.heldBy) depth = DEPTH.actors + f.heldBy.y + 0.5;
     if (f.state === 'falling') {
-      if (f.fallCause === 'noyade') depth = DEPTH.stage - 0.8;          // sous les berges, dans l'eau
+      if (f.fallCause === 'noyade') depth = DEPTH.stage - 0.8;
+      else if (f.fallCause === 'ebouillante') depth = DEPTH.stage + 0.32;  // dans le bassin          // sous les berges, dans l'eau
       else if (f.fallHole) depth = DEPTH.traps + 0.6;                    // dans la trappe
       else depth = isFloor(f.x, f.y + 60) ? DEPTH.behind : DEPTH.actors + f.y; // derrière un bord ou devant
     }
@@ -669,11 +679,15 @@ export class FosseScene extends Phaser.Scene implements Combat {
     }
   }
 
-  private pullLever(f: Fighter): void {
-    if (this.hazards.traps.pull(f.pid, this)) {
-      this.popText(this.hazards.traps.leverPos.x, this.hazards.traps.leverPos.y - 70, 'ガチャ', '#ffb347');
-      this.comment(`${f.name} a tiré le levier. Regardez où vous marchez.`);
+  /** Levier, gong ou bouton à portée : vrai si l'appui a été pris par l'interrupteur. */
+  private useSwitch(f: Fighter, ghost: boolean): boolean {
+    const verb = this.hazards.interact(f, this, ghost);
+    if (verb === null) return false;
+    if (verb) {
+      this.popText(f.x, f.y - f.z - 150, 'ガチャ', '#ffb347');
+      this.comment(ghost ? `Depuis l’au-delà, ${f.name} a ${verb}.` : `${f.name} a ${verb}. Attention à vous.`);
     }
+    return true;
   }
 
   private ghostPush(f: Fighter): void {
@@ -735,8 +749,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     let killer: string | null = info.killer ?? null;
     if (info.killer === undefined) {
-      const puller = this.hazards.traps.puller;
-      if (info.cause === 'trappe' && puller && this.clock - puller.t < 4 && puller.pid !== f.pid) killer = puller.pid;
+      const trap = this.hazards.blame(info.cause, f.pid, this.clock, this);
+      if (trap) killer = trap;
       else if (f.lastHit && this.clock - f.lastHit.t < 5 && f.lastHit.pid !== f.pid) killer = f.lastHit.pid;
     }
     if (killer === f.pid) killer = null;
@@ -744,6 +758,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (k) k.kills++;
     if (f.weapon) this.setWeapon(f, null);
     f.revving = false;
+    f.burn = 0;
 
     f.state = 'dead';
     f.deadT = 0;
@@ -851,8 +866,95 @@ export class FosseScene extends Phaser.Scene implements Combat {
         this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 900, onComplete: () => ring.destroy() });
         const blood = this.add.ellipse(x, y + 40, 30, 12, 0xd8001f, 0.7).setDepth(DEPTH.stage - 0.75);
         this.tweens.add({ targets: blood, scale: 3.5, alpha: 0, delay: 200, duration: 2200, onComplete: () => blood.destroy() });
+        // les carpes rappliquent autour du sang
+        for (let i = 0; i < 4; i++) {
+          const koi = this.add.ellipse(x, y + 40, 26, 10, i % 2 ? 0xff7a1a : 0xfff6e8, 0.9).setDepth(DEPTH.stage - 0.72);
+          const a0 = Math.random() * Math.PI * 2;
+          this.tweens.addCounter({ from: 0, to: 1, delay: 300 + i * 120, duration: 2600, onUpdate: (tw) => {
+            const k = tw.getValue() ?? 0, an = a0 + k * 9;
+            koi.setPosition(x + Math.cos(an) * (70 - k * 40), y + 40 + Math.sin(an) * (26 - k * 14)).setRotation(an + Math.PI / 2).setAlpha(1 - k * 0.6);
+          }, onComplete: () => koi.destroy() });
+        }
         this.popText(x, y - 60, 'バシャ', '#d9f4ff');
         this.sfx('splash', x);
+        break;
+      }
+      case 'hache': {
+        // coupé net à la taille : le haut part avec la lame
+        const dir = info.dirX ?? 1;
+        this.gore.burst(x, y - 60 - z, 70);
+        this.gore.burst(x + dir * 30, y - 80 - z, 40);
+        this.gore.splat(x, y, 50);
+        this.gore.splat(x + dir * 70, y + 4, 26);
+        piece('torso', dir * 520, -40, 520, 60);
+        piece('head', dir * 640, -90, 760, 95);
+        piece('arm', dir * 420, 80, 440, 60);
+        piece('legs', -dir * 40, 0, 80, 10);
+        this.popText(x, y - z - 150, 'ザシュッ', '#ff2a3c');
+        this.sfx('cut', x); this.sfx('gore', x);
+        this.hitStop = 0.08;
+        break;
+      }
+      case 'pics': {
+        // embroché : le corps reste planté, le sang gicle vers l'avant
+        for (let i = 0; i < 4; i++) this.gore.burst(x + (Math.random() - 0.5) * 60, y - 40 - i * 22, 30);
+        this.gore.splat(x, y + 20, 56);
+        this.gore.splat(x - 30, y + 50, 26);
+        this.gore.splat(x + 34, y + 70, 20);
+        piece('head', (Math.random() - 0.5) * 300, 260, 420, 90);
+        piece('arm', -240, 200, 320, 60);
+        piece('arm', 260, 220, 300, 60);
+        this.popText(x, y - 150, 'グサッ', '#ff2a3c');
+        this.sfx('cut', x, 0.8); this.sfx('gore', x);
+        this.shake(0.012, 240);
+        break;
+      }
+      case 'bambou':
+        this.gore.splat(x, y, 60);
+        this.gore.splat(x + 50, y, 28);
+        this.gore.splat(x - 50, y + 4, 26);
+        this.gore.burst(x, y - 10, 50);
+        piece('head', 0, 380 * (Math.random() < 0.5 ? -1 : 1), 260, 10);
+        piece('arm', -360, 60, 200, 6);
+        piece('legs', 300, -40, 160, 6);
+        this.popText(x, y - 110, 'ドスン', '#ff2a3c');
+        this.sfx('crush', x, 0.7); this.sfx('gore', x);
+        break;
+      case 'feu': {
+        // carbonisé : une flambée, de la fumée noire, une trace de suie et des restes qui volent
+        const flare = this.add.image(x, y - z - 60, 'glow').setTint(0xff5a36).setScale(2.4).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.overlay - 5);
+        this.tweens.add({ targets: flare, scale: 4, alpha: 0, duration: 600, onComplete: () => flare.destroy() });
+        for (let i = 0; i < 12; i++) {
+          const sm = this.add.circle(x + (Math.random() - 0.5) * 50, y - z - 40 - Math.random() * 60, 14 + Math.random() * 16, 0x1a1418, 0.75).setDepth(DEPTH.overlay - 4);
+          this.tweens.add({ targets: sm, y: sm.y - 120 - Math.random() * 120, x: sm.x + (Math.random() - 0.5) * 80, scale: 2.2, alpha: 0, duration: 1400 + Math.random() * 900, onComplete: () => sm.destroy() });
+        }
+        if (isFloor(x, y)) {
+          const h = Math.max(0, groundAt(x, y).h);
+          const soot = this.add.ellipse(x, y - h, 110, 40, 0x0a0806, 0.75).setDepth(DEPTH.decals + 0.4);
+          this.tweens.add({ targets: soot, alpha: 0.35, duration: 8000 });
+        }
+        this.gore.burst(x, y - z - 60, 25);
+        piece('head', (Math.random() - 0.5) * 300, -80, 620, 90);
+        piece('torso', (Math.random() - 0.5) * 200, 40, 300, 50);
+        this.popText(x, y - z - 150, 'ボォォ', '#ff8c3a');
+        this.sfx('fire', x); this.sfx('scream', x, 0.8);
+        break;
+      }
+      case 'ebouillante': {
+        // cuit dans le bassin : bouillons, vapeur, l'eau qui rosit
+        for (let i = 0; i < 16; i++) {
+          const b = this.add.circle(x + (Math.random() - 0.5) * 70, y + 20 + (Math.random() - 0.5) * 30, 4 + Math.random() * 7).setStrokeStyle(2, 0xffffff, 0.8).setDepth(DEPTH.stage + 0.36);
+          this.tweens.add({ targets: b, scale: 1.8, alpha: 0, delay: Math.random() * 900, duration: 500, onComplete: () => b.destroy() });
+        }
+        for (let i = 0; i < 8; i++) {
+          const st = this.add.ellipse(x + (Math.random() - 0.5) * 60, y, 50, 30, 0xffffff, 0.5).setDepth(DEPTH.overlay - 6);
+          this.tweens.add({ targets: st, y: st.y - 160 - Math.random() * 80, scale: 2.5, alpha: 0, duration: 1600, onComplete: () => st.destroy() });
+        }
+        const pink = this.add.ellipse(x, y + 20, 40, 18, 0xd8001f, 0.55).setDepth(DEPTH.stage + 0.34);
+        this.tweens.add({ targets: pink, scale: 4, alpha: 0, duration: 3200, onComplete: () => pink.destroy() });
+        this.time.delayedCall(700, () => this.gore.piece(partKey(f, 'head'), x, y, 10, (Math.random() - 0.5) * 160, -40, 520));
+        this.popText(x, y - 80, 'ジュウウ', '#ffd1d1');
+        this.sfx('splash', x); this.sfx('geyser', x, 0.5);
         break;
       }
       case 'trappe':
@@ -882,6 +984,41 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
   announce(text: string): void {
     this.hud.announce(text);
+  }
+
+  knock(o: Fighter, dx: number, dy: number, dmg: number, base: number, by: string | null = null, vz = 200): void {
+    if (o.state !== 'alive' || o.heldBy) return;
+    if (o.holding) this.release(o, false);
+    o.dmg += dmg;
+    const len = Math.hypot(dx, dy) || 1;
+    const kb = base * (1 + o.dmg / 70);
+    o.kvx = (dx / len) * kb;
+    o.kvy = (dy / len) * kb * 0.8;
+    o.vz = Math.max(o.vz, vz);
+    o.z = Math.max(o.z, groundAt(o.x, o.y).h + 1);
+    o.stun = Math.max(o.stun, 0.3 + o.dmg / 400);
+    o.flash = 0.1;
+    if (by && by !== o.pid) o.lastHit = { pid: by, t: this.clock };
+    if (Math.abs(dx) > 0.2) o.facing = dx > 0 ? -1 : 1;
+  }
+
+  bleed(x: number, y: number, n: number): void {
+    this.gore.burst(x, y, n);
+  }
+
+  ignite(f: Fighter, secs: number, by: string | null = null): void {
+    if (f.state !== 'alive') return;
+    if (f.burn <= 0) { this.sfx('fire', f.x, 0.6); this.popText(f.x, f.y - f.z - 140, 'アチッ', '#ff8c3a'); }
+    f.burn = Math.max(f.burn, secs);
+    if (by && by !== f.pid) f.lastHit = { pid: by, t: this.clock };
+  }
+
+  /** Une flammèche sur un combattant en feu. */
+  private flame(f: Fighter): void {
+    const c = this.add.image(f.x + (Math.random() - 0.5) * 40, f.y - f.z - 20 - Math.random() * 70, 'glow')
+      .setTint(Math.random() < 0.5 ? 0xff5a36 : 0xffb347).setScale(0.25 + Math.random() * 0.2)
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.actors + f.y + 0.5);
+    this.tweens.add({ targets: c, y: c.y - 50 - Math.random() * 30, scale: 0, alpha: 0, duration: 380 + Math.random() * 200, onComplete: () => c.destroy() });
   }
 
   /** Ce que les événements d'arène peuvent faire. */

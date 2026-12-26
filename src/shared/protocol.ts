@@ -41,7 +41,8 @@ export interface RoundResult {
   ranking: { pid: string; kills: number; cause: DeathCause | null }[]; // du gagnant au premier mort
 }
 
-export type DeathCause = 'chute' | 'scie' | 'presse' | 'trappe' | 'tronconneuse' | 'fusil' | 'grenade' | 'noyade';
+export type DeathCause = 'chute' | 'scie' | 'presse' | 'trappe' | 'tronconneuse' | 'fusil' | 'grenade' | 'noyade'
+  | 'hache' | 'pics' | 'bambou' | 'feu' | 'ebouillante';
 
 export interface Profile {
   name: string;
@@ -90,4 +91,9 @@ export const CAUSE_LABELS: Record<DeathCause, string> = {
   fusil: 'Coup de fusil à bout portant',
   grenade: 'Explosion de grenade',
   noyade: 'Noyade (et carpes affamées)',
+  hache: 'Découpe à la hache-pendule',
+  pics: 'Brochette sur le mur de pics',
+  bambou: 'Écrasement sous un bambou',
+  feu: 'Carbonisation',
+  ebouillante: 'Cuisson aux sources chaudes',
 };
