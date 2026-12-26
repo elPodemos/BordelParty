@@ -79,6 +79,23 @@ export class Fx {
     }
   }
 
+  /** Arc de mouvement « smear » devant un coup, façon anime. */
+  smear(x: number, y: number, facing: number, color: number, big = false): void {
+    const s = this.scene;
+    const g = s.add.graphics().setPosition(x, y).setDepth(DEPTH.overlay - 4);
+    const r = big ? 70 : 52, a0 = -1.2, a1 = 1.0;
+    const pts: Phaser.Math.Vector2[] = [];
+    for (let i = 0; i <= 14; i++) { const a = a0 + (a1 - a0) * (i / 14); pts.push(new Phaser.Math.Vector2(Math.cos(a) * r * facing, Math.sin(a) * r * 0.8)); }
+    for (let i = 14; i >= 0; i--) {
+      const a = a0 + (a1 - a0) * (i / 14), k = Math.sin((i / 14) * Math.PI);
+      pts.push(new Phaser.Math.Vector2(Math.cos(a) * (r - 6 - k * (big ? 26 : 18)) * facing, Math.sin(a) * (r - 6 - k * (big ? 26 : 18)) * 0.8));
+    }
+    g.fillStyle(0xffffff, 0.95).fillPoints(pts, true);
+    g.lineStyle(3, color, 0.9).strokePoints(pts, true);
+    g.setScale(0.7);
+    s.tweens.add({ targets: g, scale: 1.1, alpha: 0, duration: 150, ease: 'Quad.easeOut', onComplete: () => g.destroy() });
+  }
+
   /** Onde de choc au sol (grosse chute, explosion). */
   shock(x: number, y: number, size: number): void {
     const e = this.scene.add.ellipse(x, y, 40, 16).setStrokeStyle(4, 0xfff6e8, 0.8).setDepth(DEPTH.decals + 1);

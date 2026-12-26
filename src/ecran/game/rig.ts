@@ -21,6 +21,7 @@ export interface RigInput {
   mode: 'idle' | 'walk' | 'punch' | 'dash' | 'air' | 'stun' | 'held' | 'hold' | 'falling' | 'ghost' | 'dead';
   facing: 1 | -1;
   walkT: number;
+  speed: number;           // vitesse horizontale vers l'avant (px/s), pour pencher le corps
   punchK: number;          // 0 → 1 pendant le coup
   vz: number;
   clock: number;
@@ -62,6 +63,20 @@ export class Rig {
     this.weapon = scene.add.image(0, 0, 'w-batte').setVisible(false);
     const i = this.img;
     this.body = scene.add.container(0, 0, [i.armB, i.legB, i.legF, i.torso, i.head, i.armF, this.weapon]).setScale(baseScale);
+  }
+
+  /** Image rémanente : copie de la pose actuelle, silhouette à la couleur donnée, qui s'efface. */
+  afterimage(scene: Phaser.Scene, x: number, y: number, color: number, depth: number): void {
+    const parts: Phaser.GameObjects.Image[] = [];
+    for (const im of [this.img.armB, this.img.legB, this.img.legF, this.img.torso, this.img.head, this.img.armF, this.weapon]) {
+      if (!im.visible) continue;
+      parts.push(scene.add.image(im.x, im.y, im.texture.key).setOrigin(im.originX, im.originY)
+        .setRotation(im.rotation).setScale(im.scaleX, im.scaleY).setTintFill(color));
+    }
+    const b = this.body;
+    const c = scene.add.container(x, y + b.y, parts).setScale(b.scaleX, b.scaleY).setRotation(b.rotation)
+      .setAlpha(0.5).setDepth(depth).setBlendMode(Phaser.BlendModes.ADD);
+    scene.tweens.add({ targets: c, alpha: 0, duration: 240, onComplete: () => c.destroy(true) });
   }
 
   /** Choc à l'atterrissage (positif) ou étirement au décollage (négatif). */
@@ -150,6 +165,11 @@ export class Rig {
       } else { T.armF = -24; fist = true; }
     }
 
+    // mouvement secondaire : on se penche avec la vitesse, la tête traîne un peu derrière
+    if (s.mode === 'walk' || s.mode === 'dash' || s.mode === 'air' || s.mode === 'idle') {
+      const lean = Phaser.Math.Clamp(s.speed / 60, -10, 14);
+      T.lean += lean; T.head -= lean * 0.6;
+    }
     const kk = snap ? Math.min(1, dt * 40) : k;
     for (const n of ANGLES) this.a[n] += (T[n] - this.a[n]) * kk;
 

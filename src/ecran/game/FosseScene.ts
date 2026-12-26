@@ -6,6 +6,8 @@ import { BTN, PLAYER_COLORS, type DeathCause, type RoundResult } from '../../sha
 import { type Part, partDataUrl } from '../../shared/art/character';
 import { Rig, type RigInput, rigTextures } from './rig';
 import { Fx } from './fx';
+import { Lighting, type LightSource, quality } from './lighting';
+import { Ambience } from './ambience';
 import { CENTER, DEPTH, STEP, VIEW_H, VIEW_W, WORLD_H, WORLD_TOP, WORLD_W, floorDist, groundAt, isFloor } from './geometry';
 import { Stage } from './stage';
 import { SAW_LANES } from './hazards';
@@ -48,6 +50,11 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private deaths: Fighter[] = [];
   gore!: Gore;
   private fx!: Fx;
+  private lighting!: Lighting;
+  private ambience!: Ambience;
+  private dynLights: LightSource[] = [];
+  private trailT = new Map<string, number>();
+  private prevPunch = new Map<string, number>();
   private frameDt = 1 / 60;
   private armory!: Armory;
   private arenaEvents!: ArenaEvents;
@@ -102,7 +109,17 @@ export class FosseScene extends Phaser.Scene implements Combat {
     this.hud = new Hud(hudScene);
     this.armory = new Armory(this);
     this.arenaEvents = new ArenaEvents(this, hudScene);
+    this.ambience = new Ambience(this, quality.high);
     const cam = this.cameras.main;
+    this.lighting = new Lighting(hudScene, cam);
+    this.lighting.statics.push(...this.stage.lightSources);
+    // style « anime lumineux » : couleurs plus vives et plus contrastées
+    cam.postFX.clear();
+    if (quality.high) {
+      const cm = cam.postFX.addColorMatrix();
+      cm.saturate(0.3);
+      cm.contrast(0.12, true);
+    }
     cam.setBounds(0, WORLD_TOP, WORLD_W, WORLD_H - WORLD_TOP);
     cam.setZoom(this.fitZoom());
     cam.centerOn(WORLD_W / 2, (WORLD_H + WORLD_TOP) / 2);
@@ -165,6 +182,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
     const shadow = this.add.ellipse(0, 0, 70, 18, 0x000000, 0.35);
     const veil = this.add.graphics();
     const rig = new Rig(this, p, SPRITE_SCALE);
+    // contour lumineux à la couleur du joueur (lisible dans la nuit, très « anime »)
+    if (quality.high) rig.body.postFX.addGlow(PLAYER_COLOR_HEX[p.color] ?? 0xffffff, 3, 0, false, 0.1, 6);
     const label = this.add.text(0, -112, p.name, { fontFamily: FB, fontSize: '20px', fontStyle: 'bold', color: PLAYER_COLORS[p.color] })
       .setOrigin(0.5, 1).setStroke('#141a3a', 6);
     const root = this.add.container(x, y, [shadow, veil, rig.body, label]).setDepth(DEPTH.actors + y);
@@ -227,10 +246,30 @@ export class FosseScene extends Phaser.Scene implements Combat {
     }
     for (const f of this.order) this.render(f);
     this.stage.update(raw, this.clock, this.order);
+    this.updateLights(raw);
     this.updateCamera(raw);
     this.hud.update(raw, this.order);
 
     if (fighting) this.checkEnd(raw);
+  }
+
+  /** Les lumières qui bougent : joueurs, gens en feu, fantômes, pièges, lanternes célestes. */
+  private updateLights(dt: number): void {
+    const L = this.dynLights;
+    L.length = 0;
+    for (const f of this.order) {
+      if (f.state === 'alive' || f.state === 'falling') {
+        L.push({ x: f.x, y: f.y - f.z - 50, r: f.burn > 0 ? 230 : 120, a: f.burn > 0 ? 1 : 0.5 });
+      } else if (f.state === 'ghost') L.push({ x: f.x, y: f.y - f.z - 50, r: 110, a: 0.55 });
+    }
+    this.hazards.lights(L);
+    this.ambience.update(dt, L);
+    this.lighting.update(dt, L);
+  }
+
+  /** Éclair de lumière (explosions, tirs, feux d'artifice). */
+  flash(x: number, y: number, r: number, d = 0.35): void {
+    this.lighting.flash(x, y, r, d);
   }
 
   /** Zoom où le monde remplit tout l'écran (on ne voit jamais au-delà). */
@@ -497,10 +536,22 @@ export class FosseScene extends Phaser.Scene implements Combat {
       if (f.rig.weapon.texture.key !== tex) f.rig.weapon.setTexture(tex);
     }
     f.rig.update(dt, {
-      mode, facing: f.facing, walkT: f.walkT, punchK: 1 - f.punchT / 0.22, vz: f.vz, clock: this.clock,
+      mode, facing: f.facing, walkT: f.walkT, speed: (f.kvx + (moving ? (this.net.players.get(f.pid)?.input.x ?? 0) * SPEED : 0)) * f.facing, punchK: 1 - f.punchT / 0.22, vz: f.vz, clock: this.clock,
       weapon: f.state === 'alive' ? f.weapon : null, revving: f.revving, burning: f.burn > 0,
     });
     f.rig.body.setY(-lift);
+    // ruée ou projection : images rémanentes ; début de coup : arc « smear »
+    const fastNow = f.state === 'alive' && Math.hypot(f.kvx, f.kvy) > 600;
+    const tt = (this.trailT.get(f.pid) ?? 0) - dt;
+    if (fastNow && tt <= 0) {
+      f.rig.afterimage(this, f.x, f.y, PLAYER_COLOR_HEX[f.color] ?? 0xffffff, DEPTH.actors + f.y - 2);
+      this.trailT.set(f.pid, 0.045);
+    } else this.trailT.set(f.pid, tt);
+    if (f.punchT > 0 && (this.prevPunch.get(f.pid) ?? 0) <= 0 && f.state === 'alive') {
+      const w = f.weapon, gunlike = w === 'fusil' || w === 'harpon' || w === 'tronco' || w === 'grenade';
+      if (!gunlike) this.fx.smear(f.x + f.facing * 34, f.y - f.z - 58, f.facing, PLAYER_COLOR_HEX[f.color] ?? 0xffffff, !!w);
+    }
+    this.prevPunch.set(f.pid, f.punchT);
     f.label.setY(-112 - Math.max(lift, 0));
     const below = isFloor(f.x, f.y) ? gh : null;
     f.shadow.setVisible((f.state === 'alive' && !f.heldBy || ghost) && below !== null && f.z >= below - 1)
@@ -796,7 +847,24 @@ export class FosseScene extends Phaser.Scene implements Combat {
     f.cause = info.cause;
     this.deaths.push(f);
     this.gibs(f, info);
+    this.goreExtras(f, info.cause);
     this.comment(deathLine(info.cause, f.name, k?.name ?? null));
+  }
+
+  /** Par-dessus chaque mort gore : jet de sang, flaque qui s'étale, éclaboussures sur l'écran si c'est tout près. */
+  private goreExtras(f: Fighter, cause: DeathCause): void {
+    const z = Math.max(f.z, 0);
+    const cut = ['scie', 'tronconneuse', 'fusil', 'hache', 'pics'].includes(cause);
+    const onFloor = !['chute', 'noyade', 'ebouillante', 'trappe', 'feu'].includes(cause);
+    if (cut) this.gore.fountain(f.x, f.y - z - 70, cause === 'pics' ? 2.4 : 1.6);
+    if (onFloor) this.gore.pool(f.x, f.y + 6, cause === 'presse' || cause === 'grenade' ? 80 : 56);
+    if (!onFloor && !cut) return;
+    const cam = this.cameras.main, v = cam.worldView;
+    const sx = (f.x - v.x) * cam.zoom, sy = (f.y - z - 60 - v.y) * cam.zoom;
+    // seulement si la mort est bien visible (pas au bord de l'écran)
+    if (sx > 120 && sx < VIEW_W - 120 && sy > 80 && sy < VIEW_H - 80) {
+      this.hud.bloodScreen(sx, sy, cut || cause === 'grenade' || cause === 'presse' ? 1 : 0.5);
+    }
   }
 
   /** Les morts, version gore. */
@@ -1064,6 +1132,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     dropWeapons: (n: number) => this.armory.rain(n),
     setEventLabel: (t: string | null) => this.hud.setEvent(t),
     blast: (x: number, y: number, r: number, dmg: number, base: number) => {
+      this.flash(x, y - 40, r * 2, 0.4);
       for (const o of this.order) {
         if (o.state !== 'alive' || o.heldBy) continue;
         const d = floorDist(x, y, o.x, o.y);

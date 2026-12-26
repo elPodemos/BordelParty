@@ -5,6 +5,7 @@ import type { Arena, Fighter } from './fighter';
 import type { DeathCause } from '../../shared/protocol';
 import type { Stage } from './stage';
 import { Traps, type Usable } from './traps';
+import { type LightSource, quality } from './lighting';
 import { audio } from '../audio/engine';
 
 function makeTextures(scene: Phaser.Scene): void {
@@ -52,6 +53,7 @@ class Saw {
     this.x = l + 60 + Math.random() * (r - l - 120);
     this.active = active;
     this.img = scene.add.image(this.x, this.y - 26, 'saw').setScale(1.45).setVisible(active);
+    if (quality.high) this.img.preFX?.addGlow(0xff7a3a, 2, 0, false, 0.1, 8);
   }
 
   update(dt: number, arena: Arena): void {
@@ -317,6 +319,11 @@ export class Hazards {
     this.crusher.update(dt, arena);
     this.traps.update(dt, arena);
     this.more.update(dt, arena);
+  }
+
+  /** Les lumières des pièges (roue de feu…). */
+  lights(out: LightSource[]): void {
+    this.more.lights(out);
   }
 
   /**

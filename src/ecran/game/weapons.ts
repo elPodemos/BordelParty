@@ -223,6 +223,7 @@ export class Armory {
     }
     this.scene.tweens.add({ targets: g, alpha: 0, duration: 120, onComplete: () => g.destroy() });
     f.kvx = -f.facing * 520; // recul
+    c.flash(f.x + f.facing * 60, f.y - f.z - 50, 240, 0.15);
     for (const o of c.fighters) {
       if (o === f || o.state !== 'alive' || o.heldBy) continue;
       const dx = (o.x - f.x) * f.facing, dy = (o.y - f.y) / 0.62;
@@ -374,6 +375,7 @@ export class Armory {
   }
 
   private explode(g: Grenade, c: Combat): void {
+    c.flash(g.x, g.y - g.z - 40, 420, 0.7);
     g.img.destroy(); g.shadow.destroy();
     if (g.falling) { c.sfx('explosion', g.x, 0.35); return; }
     const { x, y } = g;

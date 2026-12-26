@@ -14,13 +14,19 @@ interface Piece {
   vr: number;
   falling: boolean;
   trail: number;
+  drip: number;    // gouttes semées en vol
+  spurt: number;   // secondes de jet de sang par saccades (le cœur bat encore)
 }
+
+const MAX_POOLS = 36;
 
 export class Gore {
   private decals: Phaser.GameObjects.RenderTexture;
   private brush: Phaser.GameObjects.Graphics;
   private spray: Phaser.GameObjects.Particles.ParticleEmitter;
   private pieces: Piece[] = [];
+  private pools: Phaser.GameObjects.Ellipse[] = [];
+  private jet: Phaser.GameObjects.Particles.ParticleEmitter;
 
   constructor(private scene: Phaser.Scene) {
     if (!scene.textures.exists('blood-drop')) {
@@ -40,9 +46,43 @@ export class Gore {
       tint: [BLOOD, BLOOD_DARK, 0xff2a3c],
       emitting: false,
     }).setDepth(DEPTH.overlay - 1);
+    // jets artériels : fins, rapides, vers le haut
+    this.jet = scene.add.particles(0, 0, 'blood-drop', {
+      speed: { min: 380, max: 760 }, angle: { min: 245, max: 295 }, gravityY: 1400,
+      lifespan: { min: 500, max: 900 }, scale: { start: 0.75, end: 0.3 },
+      tint: [BLOOD, 0xff2a3c, BLOOD_DARK], emitting: false,
+    }).setDepth(DEPTH.overlay - 1);
   }
 
+  /** Jet de sang par saccades pendant quelques secondes, à un endroit fixe (cou d'un corps tranché…). */
+  fountain(x: number, y: number, secs = 1.6): void {
+    let beats = Math.round(secs / 0.32);
+    const ev = this.scene.time.addEvent({ delay: 320, repeat: beats, callback: () => {
+      this.jet.explode(10 + Math.round(beats * 1.5), x + (Math.random() - 0.5) * 8, y);
+      if (isFloor(x, y + 90)) this.splat(x + (Math.random() - 0.5) * 70, y + 70 + Math.random() * 30, 6 + Math.random() * 6);
+      beats--;
+    } });
+    this.timers.push(ev);
+  }
+
+  /** Grande flaque qui s'étale lentement sous un corps. */
+  pool(x: number, y: number, size: number): void {
+    if (!isFloor(x, y)) return;
+    const h = groundAt(x, y).h;
+    if (this.pools.length >= MAX_POOLS) this.pools.shift()!.destroy();
+    const e = this.scene.add.ellipse(x, y - h, size * 2, size * 0.84, BLOOD_DARK, 0.9).setDepth(DEPTH.decals + 0.2).setScale(0.2);
+    const shine = this.scene.add.ellipse(x - size * 0.3, y - h - size * 0.12, size * 0.6, size * 0.14, 0xff6a7a, 0.35).setDepth(DEPTH.decals + 0.25).setScale(0.2);
+    this.scene.tweens.add({ targets: [e, shine], scale: 1, duration: 3500, ease: 'Sine.easeOut' });
+    this.pools.push(e, shine);
+  }
+
+  private timers: Phaser.Time.TimerEvent[] = [];
+
   reset(): void {
+    for (const t of this.timers) t.remove();
+    this.timers = [];
+    for (const p of this.pools) p.destroy();
+    this.pools = [];
     this.decals.clear();
     for (const p of this.pieces) { p.img.destroy(); p.shadow.destroy(); }
     this.pieces = [];
@@ -83,7 +123,7 @@ export class Gore {
     }
     const shadow = this.scene.add.ellipse(x, y, 34, 9, 0x000000, 0.3).setDepth(DEPTH.decals + 0.5);
     const img = this.scene.add.image(x, y - z, texture).setScale(scale * 0.5).setRotation(Math.random() * 6.28);
-    this.pieces.push({ img, shadow, x, y, z, vx, vy, vz, vr: (Math.random() - 0.5) * 22, falling: false, trail: 0 });
+    this.pieces.push({ img, shadow, x, y, z, vx, vy, vz, vr: (Math.random() - 0.5) * 22, falling: false, trail: 0, drip: 0, spurt: 1.4 });
   }
 
   update(dt: number): void {
@@ -104,6 +144,15 @@ export class Gore {
         p.vz -= 1800 * dt;
         p.z = Math.max(gh, p.z + p.vz * dt);
         p.img.setRotation(p.img.rotation + p.vr * dt);
+        // le morceau saigne en vol
+        p.drip -= dt;
+        if (p.drip <= 0) { p.drip = 0.03; this.spray.explode(2, p.x, p.y - p.z); }
+      }
+      // le cœur bat encore quelques instants : jets par saccades
+      if (p.spurt > 0) {
+        const before = Math.floor(p.spurt / 0.35);
+        p.spurt -= dt;
+        if (Math.floor(p.spurt / 0.35) !== before) this.jet.explode(6, p.x, p.y - p.z - 6);
       }
       if (!floor && p.z <= 0) {
         // dans le vide ou dans l'eau : le morceau disparaît vers le bas

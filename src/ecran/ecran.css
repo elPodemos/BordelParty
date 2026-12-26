@@ -107,3 +107,11 @@
 .volume-panel label { display: grid; grid-template-columns: 84px 1fr 34px; align-items: center; gap: 10px; font: 700 14px var(--font-body); color: var(--cream); }
 .volume-panel input[type=range] { accent-color: var(--gold); width: 100%; }
 .vol-n { text-align: right; color: var(--cream-dim); font-variant-numeric: tabular-nums; }
+
+/* crédits des musiques libres (obligatoires pour les licences CC-BY) */
+.credits { position: absolute; left: 0; right: 0; bottom: 6px; margin: 0; text-align: center; font-size: 11px; color: rgba(255, 246, 232, .45); pointer-events: none; }
+
+.volume-panel .voice-pick select { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 8px; border: 1px solid rgba(255, 179, 71, .5); background: #141a3a; color: #fff6e8; }
+.volume-panel .voice-tip { margin: 6px 0 0; font-size: 12px; line-height: 1.35; color: #ffd9b0; max-width: 260px; }
+.volume-panel .voice-pick button { width: auto; height: auto; min-height: 0; aspect-ratio: auto; border-radius: 8px; padding: 5px 10px; font-size: 13px; line-height: 1.2; text-align: left; }
+.volume-panel .voice-pick { grid-template-columns: 84px 1fr; }

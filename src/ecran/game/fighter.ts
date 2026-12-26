@@ -70,4 +70,6 @@ export interface Arena {
   knock(f: Fighter, dx: number, dy: number, dmg: number, base: number, by?: string | null, vz?: number): void;
   bleed(x: number, y: number, n: number): void;
   ignite(f: Fighter, secs: number, by?: string | null): void;
+  /** Éclair de lumière dans la nuit. */
+  flash(x: number, y: number, r: number, d?: number): void;
 }

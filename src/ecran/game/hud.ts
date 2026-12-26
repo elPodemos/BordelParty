@@ -71,6 +71,43 @@ export class Hud {
     }
   }
 
+  /** Éclaboussures de sang sur l'écran (mort tout près de la caméra) : elles coulent puis s'effacent. */
+  bloodScreen(sx: number, sy: number, power: number): void {
+    const sc = this.scene;
+    for (let v = 0; v < 3; v++) {
+      const key = `scr-blood-${v}`;
+      if (sc.textures.exists(key)) continue;
+      const c = sc.textures.createCanvas(key, 256, 320)!;
+      const ctx = c.getContext();
+      let seed = (v + 1) * 7919;
+      const r = () => { seed = (seed * 16807) % 2147483647; return (seed % 10000) / 10000; };
+      ctx.fillStyle = 'rgba(150,0,18,0.92)';
+      const blob = (x: number, y: number, rad: number) => { ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); };
+      blob(128, 110, 46 + r() * 20);
+      for (let i = 0; i < 16; i++) { const a = r() * Math.PI * 2, d = 40 + r() * 80; blob(128 + Math.cos(a) * d, 110 + Math.sin(a) * d, 4 + r() * 14); }
+      for (let i = 0; i < 5; i++) {
+        // coulures
+        const x = 90 + r() * 80, len = 80 + r() * 120, w = 5 + r() * 6;
+        ctx.fillRect(x - w / 2, 110, w, len);
+        blob(x, 110 + len, w * 0.9);
+      }
+      ctx.fillStyle = 'rgba(255,120,130,0.35)';
+      blob(110, 92, 14);
+      c.refresh();
+    }
+    const n = Math.round(1 + power * 3);
+    for (let i = 0; i < n; i++) {
+      const x = Phaser.Math.Clamp(sx + (Math.random() - 0.5) * 520, 40, VIEW_W - 40);
+      const y = Phaser.Math.Clamp(sy + (Math.random() - 0.5) * 300, 40, VIEW_H - 120);
+      const img = sc.add.image(x, y, `scr-blood-${i % 3}`).setDepth(90).setAngle((Math.random() - 0.5) * 30)
+        .setScale(0.3).setAlpha(0.9);
+      const s1 = 0.5 + Math.random() * 0.6 * power;
+      sc.tweens.add({ targets: img, scale: s1, duration: 90, ease: 'Back.easeOut' });
+      sc.tweens.add({ targets: img, y: y + 70, scaleY: s1 * 1.15, duration: 3200, ease: 'Sine.easeIn' });
+      sc.tweens.add({ targets: img, alpha: 0, delay: 1800, duration: 1400, onComplete: () => img.destroy() });
+    }
+  }
+
   announce(text: string): void {
     this.banner.setText(text).setVisible(true).setScale(0.6);
     this.scene.tweens.add({ targets: this.banner, scale: 1, duration: 220, ease: 'Back.easeOut' });

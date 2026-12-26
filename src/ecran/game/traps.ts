@@ -6,6 +6,7 @@ import { DEPTH, VERANDA_H, floorDist, groundAt, randomFloorPoint, regionById } f
 import type { Arena, Fighter } from './fighter';
 import type { Stage } from './stage';
 import type { DeathCause } from '../../shared/protocol';
+import type { LightSource } from './lighting';
 
 const INK = 0x1a0e06;
 const FB = "'Zen Maru Gothic', sans-serif";
@@ -174,6 +175,10 @@ class FireWheel {
     };
   }
 
+  light(out: LightSource[]): void {
+    if (this.rolling) out.push({ x: this.x, y: this.lane - this.z - 46, r: 260, a: 1 });
+  }
+
   private launch(a: Arena): void {
     this.rolling = true;
     this.x = 2090; this.z = VERANDA_H; this.vz = 0;
@@ -281,6 +286,7 @@ class Fireworks {
 
   private explode(s: Shell, a: Arena): void {
     a.sfx('firework', s.x);
+    a.flash(s.x, s.y - 30, 320, 0.6);
     a.shake(0.006, 140);
     // gerbe d'étincelles
     for (let i = 0; i < 26; i++) {
@@ -319,6 +325,13 @@ class Dragon {
     for (let i = 1; i < PARADE.length; i++) l += Math.hypot(PARADE[i][0] - PARADE[i - 1][0], PARADE[i][1] - PARADE[i - 1][1]);
     this.len = l;
     for (let i = 0; i < SEGS; i++) this.gfx.push(scene.add.graphics().setVisible(false));
+  }
+
+  /** La tête du dragon porte une lanterne. */
+  light(out: LightSource[]): void {
+    if (this.s < 0 || this.s > this.len) return;
+    const p = this.at(this.s);
+    out.push({ x: p.x, y: p.y - 70, r: 200, a: 0.85 });
   }
 
   /** Point du parcours à la distance d, et direction. */
@@ -756,7 +769,7 @@ class Onsen {
       s.t -= dt;
       if (s.t <= 0) {
         if (s.phase === 'idle') { s.phase = 'warn'; s.t = 1.1; }
-        else if (s.phase === 'warn') { s.phase = 'erupt'; s.t = 0.9; s.hit.clear(); a.sfx('geyser', s.x); a.shake(0.004, 120); }
+        else if (s.phase === 'warn') { s.phase = 'erupt'; s.t = 0.9; s.hit.clear(); a.sfx('geyser', s.x); a.shake(0.004, 120); a.flash(s.x, s.y - 120, 200, 0.9); }
         else { s.phase = 'idle'; s.t = a.sudden ? rnd(2.5, 4) : rnd(5, 8.5); }
       }
       // le trou fumant
@@ -822,6 +835,11 @@ export class Traps {
     this.river.update(dt, a);
     this.grove.update(dt, a);
     this.onsen.update(dt, a);
+  }
+
+  lights(out: LightSource[]): void {
+    this.wheel.light(out);
+    this.dragon.light(out);
   }
 
   blame(cause: DeathCause, a: Arena): string | undefined {

@@ -18,7 +18,16 @@ npm run dev
 
 Le navigateur bloque le son tant qu'on n'a pas cliqué : cliquez sur le bouton rouge en haut à droite de l'écran (ou appuyez sur une touche).
 Touche **M** : couper ou remettre le son. Touche **V** : couper ou remettre la voix du commentateur.
-Tous les sons et la musique sont générés par le navigateur ; la voix est la synthèse vocale française du système (elle est plus naturelle dans Chrome ou Edge).
+Les bruitages sont générés par le navigateur. La voix est la synthèse vocale française du système : le jeu choisit la plus naturelle, et le menu **Volume** permet d'en changer. **Microsoft Edge** a de loin les meilleures voix (gratuites).
+Menu **Volume** → **Effets** : « Élevés » (lueurs, contours lumineux, couleurs vives) ou « Légers » pour les PC sans vraie carte graphique. Le changement s'applique à la manche suivante.
+
+### Musiques (libres de droits)
+
+- Salon : « Hot Springs Town » par Kistol — CC0
+- Combat : « Taiko drums (seamless loop) » par jobro — CC-BY 3.0
+- Mort subite : « Blackmoor Ninjas » par Matthew Pablo — CC-BY 3.0
+
+Détails et liens dans [public/music/CREDITS.md](public/music/CREDITS.md).
 
 ## Commandes de La Fosse
 

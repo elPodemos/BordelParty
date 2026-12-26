@@ -71,6 +71,10 @@ export function Lobby({ snap }: { snap: HostSnapshot }) {
           </div>
         </section>
       </div>
+      <p className="credits">
+        Musiques : « Hot Springs Town » par Kistol (CC0) · « Taiko drums » par jobro (CC-BY 3.0) ·
+        « Blackmoor Ninjas » par Matthew Pablo (CC-BY 3.0) — OpenGameArt.org
+      </p>
     </div>
   );
 }

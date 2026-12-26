@@ -8,16 +8,31 @@ class Commentator {
   enabled = localStorage.getItem('bp-voice') !== '0';
   private listeners = new Set<() => void>();
 
+  /** Les voix françaises disponibles, de la plus naturelle à la plus robotique. */
+  voices: SpeechSynthesisVoice[] = [];
+
   constructor() {
     if (!('speechSynthesis' in window)) return;
     const pick = () => {
-      const fr = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('fr'));
-      // les voix « en ligne » (Google, Microsoft Natural) sonnent bien mieux
-      this.voice = fr.find((v) => /natural|online|google/i.test(v.name) && /fr-fr/i.test(v.lang))
-        ?? fr.find((v) => /fr-fr/i.test(v.lang)) ?? fr[0] ?? null;
+      this.voices = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('fr'))
+        .sort((a, b) => score(b) - score(a));
+      const saved = localStorage.getItem('bp-voice-name');
+      this.voice = this.voices.find((v) => v.name === saved) ?? this.voices[0] ?? null;
+      this.listeners.forEach((fn) => fn());
     };
     pick();
     speechSynthesis.addEventListener?.('voiceschanged', pick);
+  }
+
+  get voiceName(): string { return this.voice?.name ?? ''; }
+  /** Vrai si la voix choisie est une voix neuronale (Edge « Natural », Google). */
+  get natural(): boolean { return !!this.voice && score(this.voice) >= 50; }
+
+  choose(name: string): void {
+    this.voice = this.voices.find((v) => v.name === name) ?? this.voice;
+    localStorage.setItem('bp-voice-name', this.voice?.name ?? '');
+    this.listeners.forEach((fn) => fn());
+    this.say('Bienvenue dans la Fosse. Je serai votre commentateur ce soir.', true);
   }
 
   get available(): boolean { return 'speechSynthesis' in window; }
@@ -39,8 +54,9 @@ class Commentator {
     const u = new SpeechSynthesisUtterance(text.replace(/[^\p{L}\p{N}\s.,!?'’:;-]/gu, ' '));
     u.lang = 'fr-FR';
     if (this.voice) u.voice = this.voice;
-    u.rate = 1.12;
-    u.pitch = 0.92;
+    // les voix neuronales sont meilleures sans retouche ; les autres un peu plus vives
+    u.rate = this.natural ? 1.08 : 1.12;
+    u.pitch = 1;
     u.volume = Math.min(1, audio.vol.voice * audio.vol.master * 1.6);
     this.queue++;
     audio.ducking(true);
@@ -59,6 +75,18 @@ class Commentator {
     this.queue = 0;
     audio.ducking(false);
   }
+}
+
+/** Plus c'est haut, plus la voix est naturelle. */
+function score(v: SpeechSynthesisVoice): number {
+  let s = 0;
+  if (/natural/i.test(v.name)) s += 100;            // Microsoft Edge : Denise, Henri, Vivienne… (neuronales)
+  else if (/online/i.test(v.name)) s += 70;
+  else if (/google/i.test(v.name)) s += 50;          // Chrome : correcte
+  if (/fr-fr/i.test(v.lang)) s += 10;
+  if (/multilingual/i.test(v.name)) s -= 5;
+  if (!v.localService) s += 3;
+  return s;
 }
 
 export const voice = new Commentator();

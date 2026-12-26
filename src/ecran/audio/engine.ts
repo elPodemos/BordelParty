@@ -1,4 +1,5 @@
-// Tout le son du jeu est synthétisé en direct (Web Audio) : aucun fichier, aucun souci de droits.
+// Les bruitages sont synthétisés en direct (Web Audio). Les musiques sont des morceaux libres
+// (voir public/music/CREDITS.md), lus en boucle avec des fondus enchaînés.
 // Le navigateur exige un clic avant de jouer du son : voir unlock().
 
 export type Sfx =
@@ -35,14 +36,12 @@ class AudioEngine {
   })();
   unlocked = false;
 
-  // séquenceur de la musique
+  // musique
   private mode: MusicMode = 'off';
   private wanted: MusicMode = 'off';
-  private timer = 0;
-  private step = 0;
-  private nextT = 0;
-  private phrase: number[] = [];
-  private bars = 0;
+  private seq = 0;
+  private buffers = new Map<string, Promise<AudioBuffer | null>>();
+  private current: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private emit(): void { this.listeners.forEach((fn) => fn()); }
@@ -69,6 +68,7 @@ class AudioEngine {
     void this.ctx.resume();
     if (!this.unlocked) {
       this.unlocked = true;
+      for (const m of ['lobby', 'fight', 'sudden'] as const) void this.load(m); // préchargement
       this.music(this.wanted);
       this.emit();
     }
@@ -428,109 +428,54 @@ class AudioEngine {
 
   /* ------------------------------------------------------------ musique */
 
+  private load(mode: Exclude<MusicMode, 'off'>): Promise<AudioBuffer | null> {
+    const url = import.meta.env.BASE_URL + TRACKS[mode].file;
+    let p = this.buffers.get(url);
+    if (!p) {
+      const ctx = this.ctx!;
+      p = fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).catch(() => null);
+      this.buffers.set(url, p);
+    }
+    return p;
+  }
+
   music(mode: MusicMode): void {
     this.wanted = mode;
     if (!this.ctx || !this.unlocked || mode === this.mode) return;
-    const was = this.mode;
     this.mode = mode;
-    if (mode === 'off') { clearInterval(this.timer); this.timer = 0; return; }
-    if (was === 'off' || !this.timer) {
-      this.step = 0;
-      this.bars = 0;
-      this.nextT = this.ctx.currentTime + 0.1;
-      this.newPhrase();
-      this.timer = window.setInterval(() => this.schedule(), 25);
+    const ctx = this.ctx, now = ctx.currentTime;
+    const token = ++this.seq;
+    // le morceau en cours s'efface
+    if (this.current) {
+      const { src, gain } = this.current;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + 1.2);
+      src.stop(now + 1.3);
+      this.current = null;
     }
-  }
-
-  private newPhrase(): void {
-    // 32 pas (2 mesures) ; -1 = silence. Marche aléatoire dans la gamme pour rester mélodique.
-    let deg = 5;
-    this.phrase = [];
-    for (let i = 0; i < 32; i++) {
-      const rest = i % 4 === 3 ? 0.55 : i % 2 ? 0.45 : 0.15;
-      if (Math.random() < rest) { this.phrase.push(-1); continue; }
-      deg = Math.max(0, Math.min(10, deg + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
-      this.phrase.push(deg);
-    }
-    this.phrase[0] = 5; this.phrase[16] = 5 + (Math.random() < 0.5 ? 2 : -1); this.phrase[28] = 5;
-  }
-
-  private schedule(): void {
-    const ctx = this.ctx!;
-    const bpm = this.mode === 'lobby' ? 92 : this.mode === 'sudden' ? 152 : 124;
-    const dur = 60 / bpm / 4;
-    while (this.nextT < ctx.currentTime + 0.12) {
-      this.note(this.step, this.nextT, dur);
-      this.nextT += dur;
-      this.step = (this.step + 1) % 32;
-      if (this.step === 0) {
-        this.bars += 2;
-        if (this.bars % 8 === 0) this.newPhrase();
-      }
-    }
-  }
-
-  private note(s: number, t: number, dur: number): void {
-    const m = this.musicBus;
-    const s16 = s % 16;
-    const lobby = this.mode === 'lobby', sudden = this.mode === 'sudden';
-    // taiko
-    const taiko = lobby ? [0, 10] : sudden ? [0, 3, 4, 6, 8, 10, 11, 12, 14, 15] : [0, 3, 6, 8, 10, 11, 14];
-    if (taiko.includes(s16)) this.drum(m, t, s16 === 0 ? 0.9 : 0.55);
-    // shime (petit tambour aigu) et kane (cloche)
-    if (!lobby && s16 % 2 === 1) this.noise(m, 'bandpass', 3200, 2600, t, 0.04, sudden ? 0.35 : 0.22, 4);
-    if (s16 % 4 === 0) {
-      this.tone(m, 'sine', 1720, 1700, t, 0.12, lobby ? 0.07 : 0.11);
-      this.tone(m, 'sine', 2590, 2560, t, 0.08, lobby ? 0.04 : 0.07);
-    }
-    // basse (shamisen grave) sur les temps
-    if (!lobby && s16 % 4 === 0) {
-      const root = s < 16 ? 50 : (this.bars / 2) % 2 ? 48 : 53;
-      this.pluck(m, midi(root), t, dur * 3, 0.32);
-    }
-    // mélodie : shamisen en combat, flûte au salon
-    const deg = this.phrase[s];
-    if (deg >= 0) {
-      const n = 62 + IN_SCALE[deg % 5] + 12 * Math.floor(deg / 5);
-      if (lobby) this.flute(m, midi(n), t, dur * 2.6);
-      else this.pluck(m, midi(n), t, dur * 2.2, sudden ? 0.26 : 0.22);
-    }
-  }
-
-  private pluck(dest: AudioNode, f: number, t: number, dur: number, vol: number): void {
-    const ctx = this.ctx!;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f * 1.02, t);
-    o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(f * 8, t);
-    lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(lp).connect(g).connect(dest);
-    o.start(t); o.stop(t + dur + 0.05);
-    this.noise(dest, 'highpass', 4000, 4000, t, 0.015, vol * 0.5); // attaque du plectre (bachi)
-  }
-
-  private flute(dest: AudioNode, f: number, t: number, dur: number): void {
-    const ctx = this.ctx!;
-    const o = ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(f * 0.97, t);
-    o.frequency.linearRampToValueAtTime(f, t + 0.06);
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 5.5;
-    const lg = ctx.createGain(); lg.gain.value = f * 0.012;
-    lfo.connect(lg).connect(o.frequency);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.16, t + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(dest);
-    o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
-    this.noise(dest, 'bandpass', f * 2, f * 2, t, dur * 0.6, 0.03, 2, 0.04); // souffle
+    if (mode === 'off') return;
+    void this.load(mode).then((buf) => {
+      if (!buf || token !== this.seq || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(TRACKS[mode].level, t + (mode === 'sudden' ? 0.4 : 1.5));
+      src.connect(gain).connect(this.musicBus);
+      src.start(t);
+      this.current = { src, gain };
+    });
   }
 }
+
+/** Les morceaux et leur niveau (pour qu'ils sonnent aussi fort les uns que les autres). */
+const TRACKS: Record<Exclude<MusicMode, 'off'>, { file: string; level: number }> = {
+  lobby: { file: 'music/salon.ogg', level: 0.78 },       // -15,9 LUFS
+  fight: { file: 'music/combat.ogg', level: 1 },          // -18,2 LUFS
+  sudden: { file: 'music/mort-subite.ogg', level: 0.52 }, // -12,3 LUFS
+};
 
 export const audio = new AudioEngine();

@@ -2,6 +2,7 @@
 import Phaser from 'phaser';
 import { CENTER, DEPTH, REGIONS, type Region, WORLD_H, WORLD_W, groundAt, regionById } from './geometry';
 import type { Fighter } from './fighter';
+import { type LightSource, quality } from './lighting';
 
 const INK = 0x1a0e06;
 const VERMILION = 0xc8102e;
@@ -47,6 +48,9 @@ export class Stage {
   private lights: Light[] = [];
   private occluders: Occluder[] = [];
   private bridges = new Map<string, Phaser.GameObjects.Graphics>();
+  private neons: { t: Phaser.GameObjects.Text; back: Phaser.GameObjects.Image; phase: number }[] = [];
+  /** Lumières fixes, pour la nuit (voir Lighting). */
+  readonly lightSources: LightSource[] = [];
 
   constructor(private scene: Phaser.Scene) {
     makeTextures(scene);
@@ -281,6 +285,13 @@ export class Stage {
     tg.fillStyle(0xffb347).fillCircle((t.x0 + t.x1) / 2, top + 40, 22);
     tg.fillStyle(0x23202e).fillCircle((t.x0 + t.x1) / 2, top + 40, 12);
     this.light((t.x0 + t.x1) / 2, base - 60, 0xffd9a0, 4.5, 0.25);
+    // enseignes au néon
+    this.neon((t.x0 + t.x1) / 2, wallTop - 14, '地獄祭', '#ff3b6b', 58);
+    this.neon(t.x0 + 150, wallTop - 34, '血', '#ff5a36', 44);
+    this.neon(t.x1 - 150, wallTop - 34, '鬼', '#b48cff', 44);
+    this.neon(2762, 760, '屋台', '#3be0ff', 36, true);
+    this.neon(2762, 1110, '射的', '#ffd166', 36, true);
+    this.neon(2150, 1545, '♨湯', '#7fd4ff', 34);
 
     // les stands
     const colors = [0xc8102e, 0x2a6fdb, 0xffb347, 0x06a77d];
@@ -412,9 +423,24 @@ export class Stage {
   }
 
   private light(x: number, y: number, color: number, scale: number, alpha: number): void {
-    const img = this.scene.add.image(x, y, 'glow').setTint(color).setScale(scale).setAlpha(alpha)
+    const img = this.scene.add.image(x, y, 'glow').setTint(color).setScale(scale).setAlpha(alpha * 1.1)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.overlay - 60);
-    this.lights.push({ img, base: alpha, phase: Math.random() * 10 });
+    this.lights.push({ img, base: alpha * 1.1, phase: Math.random() * 10 });
+    this.lightSources.push({ x, y, r: scale * 80, a: Math.min(1, alpha * 2.8) });
+  }
+
+  /** Enseigne au néon (kanji), qui bourdonne et clignote de temps en temps. */
+  private neon(x: number, y: number, text: string, color: string, size: number, vertical = false): void {
+    const s = this.scene;
+    const hex = Phaser.Display.Color.HexStringToColor(color).color;
+    const label = vertical ? text.split('').join('\n') : text;
+    const back = s.add.image(x, y, 'glow').setTint(hex).setScale(vertical ? 1.6 : (size * text.length) / 50, vertical ? (size * text.length) / 45 : 1.6)
+      .setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.overlay - 61);
+    const t = s.add.text(x, y, label, { fontFamily: "'Reggae One', sans-serif", fontSize: `${size}px`, color: '#fff6e8', align: 'center', lineSpacing: -size * 0.25 })
+      .setOrigin(0.5).setStroke(color, 6).setShadow(0, 0, color, 18, true, true).setDepth(DEPTH.overlay - 59);
+    if (quality.high) t.postFX.addGlow(hex, 4, 0, false, 0.1, 12);
+    this.neons.push({ t, back, phase: Math.random() * 100 });
+    this.lightSources.push({ x, y, r: size * (vertical ? 1.6 : text.length * 0.9), a: 0.7 });
   }
 
   /* ------------------------------------------------------------ animation */
@@ -423,6 +449,12 @@ export class Stage {
     this.water[0].tilePositionY -= dt * 60;
     this.water[0].tilePositionX = Math.sin(clock * 0.7) * 6;
     if (this.water[1]) { this.water[1].tilePositionX += dt * 8; this.water[1].tilePositionY += dt * 5; }
+    // néons : bourdonnement, et parfois une coupure de courant d'une fraction de seconde
+    for (const n of this.neons) {
+      const cut = Math.sin(clock * 1.3 + n.phase) > 0.985 && Math.sin(clock * 37) > 0;
+      const a = cut ? 0.25 : 0.92 + 0.08 * Math.sin(clock * 50 + n.phase);
+      n.t.setAlpha(a); n.back.setAlpha(cut ? 0.1 : 0.5 + 0.06 * Math.sin(clock * 9 + n.phase));
+    }
     for (const l of this.lights) l.img.setAlpha(l.base * (0.85 + 0.15 * Math.sin(clock * 7 + l.phase) * Math.sin(clock * 3.1 + l.phase * 2)));
     // ce qui cache un joueur devient transparent
     const list = [...fighters].filter((f) => f.state === 'alive' || f.state === 'ghost');

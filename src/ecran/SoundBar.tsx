@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { audio } from './audio/engine';
 import { voice } from './audio/voice';
+import { quality } from './game/lighting';
 
 const snapAudio = () => `${audio.unlocked}|${audio.muted}|${JSON.stringify(audio.vol)}`;
 
@@ -11,12 +12,13 @@ const SLIDERS = [
   { k: 'sfx', label: 'Bruitages' },
   { k: 'voice', label: 'Voix' },
 ] as const;
-const snapVoice = () => voice.enabled;
+const snapVoice = () => `${voice.enabled}|${voice.voiceName}|${voice.voices.length}`;
 
 export function SoundBar() {
   useSyncExternalStore(audio.subscribe, snapAudio);
   useSyncExternalStore(voice.subscribe, snapVoice);
   const [open, setOpen] = useState(false);
+  const [high, setHigh] = useState(quality.high);
 
   useEffect(() => {
     const unlock = () => audio.unlock();
@@ -53,6 +55,21 @@ export function SoundBar() {
               <span className="vol-n">{Math.round(audio.vol[k] * 100)}</span>
             </label>
           ))}
+          {voice.voices.length > 0 && (
+            <label className="voice-pick">
+              <span>Commentateur</span>
+              <select value={voice.voiceName} onChange={(e) => voice.choose(e.target.value)}>
+                {voice.voices.map((v) => <option key={v.name} value={v.name}>{v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="voice-pick">
+            <span>Effets</span>
+            <button type="button" onClick={() => { quality.set(!high); setHigh(!high); }}>
+              {high ? 'Élevés (lueurs, contours)' : 'Légers (PC lent)'}
+            </button>
+          </label>
+          {!voice.natural && <p className="voice-tip">Astuce : ouvrez le jeu dans Microsoft Edge pour une voix bien plus naturelle (gratuite).</p>}
         </div>
       )}
       {voice.available && (
