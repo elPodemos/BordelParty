@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import type { AccessoryId, DeathCause } from '../../shared/protocol';
 import type { Sfx } from '../audio/engine';
 import type { WeaponId } from './weapons';
+import type { Rig } from './rig';
 
 export type FighterState = 'alive' | 'falling' | 'dead' | 'ghost';
 
@@ -47,10 +48,9 @@ export interface Fighter {
 
   root: Phaser.GameObjects.Container;
   shadow: Phaser.GameObjects.Ellipse;
-  sprite: Phaser.GameObjects.Image;
+  rig: Rig;
   label: Phaser.GameObjects.Text;
   veil: Phaser.GameObjects.Graphics; // bandeau triangulaire et flammes du fantôme
-  weaponImg: Phaser.GameObjects.Image;
 }
 
 export interface KillInfo { cause: DeathCause; killer?: string | null; dirX?: number; dirY?: number }

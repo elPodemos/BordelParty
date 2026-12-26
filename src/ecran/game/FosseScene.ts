@@ -3,7 +3,9 @@
 import Phaser from 'phaser';
 import type { HostNet, HostPlayer } from '../../shared/net/host';
 import { BTN, PLAYER_COLORS, type DeathCause, type RoundResult } from '../../shared/protocol';
-import { CHAR_VIEWBOX, type Part, type Pose, characterDataUrl, partDataUrl } from '../../shared/art/character';
+import { type Part, partDataUrl } from '../../shared/art/character';
+import { Rig, type RigInput, rigTextures } from './rig';
+import { Fx } from './fx';
 import { CENTER, DEPTH, STEP, VIEW_H, VIEW_W, WORLD_H, WORLD_TOP, WORLD_W, floorDist, groundAt, isFloor } from './geometry';
 import { Stage } from './stage';
 import { SAW_LANES } from './hazards';
@@ -32,12 +34,11 @@ const FALL_TIME = 0.9;
 const GHOST_DELAY = 1.0;
 const GHOST_CD = 1.4;
 const HOLD_Z = 78;
-const POSES: Pose[] = ['idle', 'punch', 'dash', 'jump'];
 const PARTS: Part[] = ['head', 'torso', 'arm', 'legs'];
 const FD = "'Reggae One', sans-serif";
+const PLAYER_COLOR_HEX = PLAYER_COLORS.map((c) => parseInt(c.slice(1), 16));
 const FB = "'Zen Maru Gothic', sans-serif";
 
-const poseKey = (p: { color: number; acc: string }, pose: Pose) => `c${p.color}-${p.acc}-${pose}`;
 const partKey = (p: { color: number; acc: string }, part: Part) => `p${p.color}-${p.acc}-${part}`;
 
 export class FosseScene extends Phaser.Scene implements Combat {
@@ -46,6 +47,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private byPid = new Map<string, Fighter>();
   private deaths: Fighter[] = [];
   gore!: Gore;
+  private fx!: Fx;
+  private frameDt = 1 / 60;
   private armory!: Armory;
   private arenaEvents!: ArenaEvents;
   private stage!: Stage;
@@ -94,6 +97,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
 
     this.stage = new Stage(this);
     this.gore = new Gore(this);
+    this.fx = new Fx(this);
     this.hazards = new Hazards(this, this.stage);
     this.hud = new Hud(hudScene);
     this.armory = new Armory(this);
@@ -120,10 +124,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private loadTextures(players: HostPlayer[]): void {
     const need = new Map<string, string>();
     for (const p of players) {
-      for (const pose of POSES) {
-        const k = poseKey(p, pose);
-        if (!this.textures.exists(k)) need.set(k, characterDataUrl({ color: p.color, acc: p.acc, pose, width: 200 }));
-      }
+      for (const [k, url] of rigTextures(p.color, p.acc)) if (!this.textures.exists(k)) need.set(k, url);
       for (const part of PARTS) {
         const k = partKey(p, part);
         if (!this.textures.exists(k)) need.set(k, partDataUrl(part, p.color, p.acc));
@@ -163,12 +164,10 @@ export class FosseScene extends Phaser.Scene implements Combat {
   private makeFighter(p: HostPlayer, x: number, y: number): Fighter {
     const shadow = this.add.ellipse(0, 0, 70, 18, 0x000000, 0.35);
     const veil = this.add.graphics();
-    const sprite = this.add.image(0, 0, poseKey(p, 'idle'))
-      .setOrigin(0.5, -CHAR_VIEWBOX.y / CHAR_VIEWBOX.h).setScale(SPRITE_SCALE);
+    const rig = new Rig(this, p, SPRITE_SCALE);
     const label = this.add.text(0, -112, p.name, { fontFamily: FB, fontSize: '20px', fontStyle: 'bold', color: PLAYER_COLORS[p.color] })
       .setOrigin(0.5, 1).setStroke('#141a3a', 6);
-    const weaponImg = this.add.image(0, 0, 'w-batte').setVisible(false);
-    const root = this.add.container(x, y, [shadow, veil, sprite, weaponImg, label]).setDepth(DEPTH.actors + y);
+    const root = this.add.container(x, y, [shadow, veil, rig.body, label]).setDepth(DEPTH.actors + y);
     return {
       pid: p.pid, name: p.name, color: p.color, acc: p.acc, state: 'alive',
       x, y, z: 0, vz: 0, kvx: 0, kvy: 0, facing: 1, prevB: 0,
@@ -177,7 +176,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
       fallT: 0, fallCause: 'chute', fallHole: false,
       deadT: 0, diedAt: 0, cause: null, kills: 0, ghostCd: 0, flash: 0,
       weapon: null, ammo: 0, revving: false, weaponCd: 0, burn: 0,
-      root, shadow, sprite, label, veil, weaponImg,
+      root, shadow, rig, label, veil,
     };
   }
 
@@ -188,6 +187,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (!this.ready || this.net.phase !== 'playing') return;
 
     const raw = Math.min(deltaMs / 1000, 1 / 20);
+    this.frameDt = raw;
     let dt = this.endT >= 0 ? raw * 0.35 : raw;
 
     if (this.hitStop > 0) {
@@ -344,6 +344,7 @@ export class FosseScene extends Phaser.Scene implements Combat {
     }
 
     const control = f.stun <= 0;
+    const g0 = Math.max(0, groundAt(f.x, f.y).h);
     let vx = 0, vy = 0;
     if (control) {
       const k = f.holding ? 0.7 : f.revving ? 0.6 : 1;
@@ -363,8 +364,13 @@ export class FosseScene extends Phaser.Scene implements Combat {
         f.dashCd = DASH_CD;
         f.dashHit.clear();
         this.sfx('whoosh', f.x);
+        this.fx.dust(f.x, f.y - f.z, 8, f.y);
       }
-      if (pressed & BTN.jump && f.z === 0) { f.vz = JUMP_SPEED; this.sfx('jump', f.x); }
+      if (pressed & BTN.jump && f.z === g0) {
+        f.vz = JUMP_SPEED; this.sfx('jump', f.x);
+        f.rig.squash(-3.5);
+        this.fx.dust(f.x, f.y - g0, 5, f.y);
+      }
       if (pressed & BTN.punch) {
         if (f.holding) this.throwHeld(f, inp);
         else if (f.weapon) this.armory.trigger(f, this, inp);
@@ -395,6 +401,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
       }
     }
 
+    const spd = Math.hypot(f.kvx, f.kvy);
+    if (spd > 600 && Math.random() < 0.6) this.fx.speedLines(f.x, f.y - f.z, f.kvx, f.kvy * 0.62, PLAYER_COLOR_HEX[f.color] ?? 0xffffff);
     const mods = this.arenaEvents.mods;
     this.move(f, (vx + f.kvx + mods.windX) * dt, (vy + f.kvy) * dt);
     const g = groundAt(f.x, f.y);
@@ -406,6 +414,11 @@ export class FosseScene extends Phaser.Scene implements Combat {
       f.vz -= GRAVITY * mods.gravity * dt;
       f.z = Math.max(g.h, f.z + f.vz * dt);
       if (f.z === g.h) {
+        if (f.vz < -250) {
+          f.rig.squash(Math.min(6, -f.vz / 160));
+          this.fx.dust(f.x, f.y - g.h, Math.min(12, Math.round(-f.vz / 120)), f.y);
+          if (f.vz < -720) this.fx.shock(f.x, f.y - g.h, 120);
+        }
         // réception : une grosse chute fait mal
         if (f.vz < -720 && g.region?.kind !== 'water') {
           f.dmg += 6; f.stun = Math.max(f.stun, 0.3); f.flash = 0.08;
@@ -457,56 +470,56 @@ export class FosseScene extends Phaser.Scene implements Combat {
     if (!visible) return;
 
     const ghost = f.state === 'ghost';
-    const dashing = Math.hypot(f.kvx, f.kvy) > 250;
-    const pose: Pose = f.punchT > 0 ? 'punch'
-      : f.holding || f.state === 'falling' || f.z > 0 && !ghost ? 'jump'
-      : f.heldBy || (dashing && !ghost) || f.stun > 0 ? 'dash' : 'idle';
-    const tex = poseKey(f, pose);
-    if (f.sprite.texture.key !== tex && this.textures.exists(tex)) f.sprite.setTexture(tex);
-
+    const dt = this.frameDt;
+    const gh = Math.max(0, groundAt(f.x, f.y).h);
+    const grounded = f.state === 'alive' && f.z <= gh + 0.5 && f.vz <= 0;
     const moving = f.state === 'alive' && !f.heldBy && this.isMoving(f);
-    f.walkT += moving ? 1 / 60 * 14 : 0;
-    const bob = moving && f.z === 0 ? Math.abs(Math.sin(f.walkT)) * 6 : 0;
+    if (moving) {
+      const before = Math.floor(f.walkT / Math.PI);
+      f.walkT += dt * 15;
+      // un petit nuage à chaque pas
+      if (grounded && Math.floor(f.walkT / Math.PI) !== before && isFloor(f.x, f.y)) this.fx.dust(f.x - f.facing * 10, f.y - gh, 2, f.y);
+    }
+    const bob = moving && grounded ? Math.abs(Math.sin(f.walkT)) * 5 : 0;
     const lift = f.z + bob;
 
-    f.sprite.setY(-lift).setFlipX(f.facing < 0);
+    const mode: RigInput['mode'] = ghost ? 'ghost'
+      : f.state === 'falling' ? 'falling'
+      : f.heldBy ? 'held'
+      : f.holding ? 'hold'
+      : f.punchT > 0 ? 'punch'
+      : f.stun > 0 ? 'stun'
+      : Math.hypot(f.kvx, f.kvy) > 500 ? 'dash'
+      : !grounded ? 'air'
+      : moving ? 'walk' : 'idle';
+    if (f.weapon) {
+      const tex = weaponTexture(f.weapon);
+      if (f.rig.weapon.texture.key !== tex) f.rig.weapon.setTexture(tex);
+    }
+    f.rig.update(dt, {
+      mode, facing: f.facing, walkT: f.walkT, punchK: 1 - f.punchT / 0.22, vz: f.vz, clock: this.clock,
+      weapon: f.state === 'alive' ? f.weapon : null, revving: f.revving, burning: f.burn > 0,
+    });
+    f.rig.body.setY(-lift);
     f.label.setY(-112 - Math.max(lift, 0));
-    const below = isFloor(f.x, f.y) ? Math.max(0, groundAt(f.x, f.y).h) : null;
-    f.shadow.setVisible((f.state === 'alive' || ghost) && below !== null && f.z >= below - 1)
+    const below = isFloor(f.x, f.y) ? gh : null;
+    f.shadow.setVisible((f.state === 'alive' && !f.heldBy || ghost) && below !== null && f.z >= below - 1)
       .setY(-(below ?? 0)).setScale(1 - Math.min(Math.max(f.z - (below ?? 0), 0), 200) / 400).setAlpha(ghost ? 0.4 : 1);
 
-    if (f.flash > 0) f.sprite.setTintFill(0xffffff);
-    else if (ghost) f.sprite.setTint(0xbfd0ff);
-    else f.sprite.clearTint();
+    if (f.flash > 0) f.rig.setTint(0xffffff, true);
+    else if (ghost) f.rig.setTint(0xbfd0ff);
+    else if (f.burn > 0) f.rig.setTint(Math.sin(this.clock * 30) > 0 ? 0xffa070 : 0xff7040);
+    else f.rig.setTint(null);
 
     if (f.state === 'falling') {
       const k = Math.min(1, f.fallT / FALL_TIME);
-      f.sprite.setScale(SPRITE_SCALE * (f.fallHole ? 1 - k * 0.7 : 1 - k * 0.25)).setAngle(f.facing * k * 140);
+      f.root.setScale(f.fallHole ? 1 - k * 0.7 : 1 - k * 0.25).setAngle(f.facing * k * 140);
       f.root.setAlpha(1 - k * 0.85);
       f.label.setVisible(false);
     } else {
-      f.sprite.setScale(SPRITE_SCALE).setAngle(f.heldBy ? f.facing * 70 + Math.sin(this.clock * 30) * 6 : 0);
+      f.root.setScale(1).setAngle(f.heldBy ? f.facing * 70 + Math.sin(this.clock * 30) * 6 : 0);
       f.root.setAlpha(ghost ? 0.55 : 1);
       f.label.setVisible(true);
-    }
-
-    const w = f.weapon;
-    f.weaponImg.setVisible(!!w && f.state === 'alive');
-    if (w) {
-      const tex = weaponTexture(w);
-      if (f.weaponImg.texture.key !== tex) f.weaponImg.setTexture(tex);
-      const swing = pose === 'punch';
-      const gun = w === 'fusil' || w === 'harpon' || w === 'tronco';
-      const hx = swing || gun ? 30 : 14;
-      const hy = gun ? -50 : swing ? -56 : -34;
-      const ang = gun ? (f.revving ? Math.sin(this.clock * 70) * 4 : 0) : swing ? -10 : w === 'grenade' ? 0 : 55;
-      const right = f.facing > 0;
-      f.weaponImg
-        .setOrigin(w === 'grenade' ? 0.5 : right ? 0.1 : 0.9, 0.5)
-        .setPosition(hx * f.facing, hy - lift)
-        .setFlipX(!right)
-        .setAngle(ang * f.facing)
-        .setScale(w === 'grenade' ? 0.8 : 0.78);
     }
 
     f.veil.clear();
@@ -524,11 +537,26 @@ export class FosseScene extends Phaser.Scene implements Combat {
       }
     }
 
+    if (f.state === 'alive' && (f.stun > 0.25 || f.heldBy)) {
+      // étoiles qui tournent autour de la tête
+      const hy = -128 * SPRITE_SCALE - lift - 18;
+      for (let i = 0; i < 3; i++) {
+        const an = this.clock * 7 + (i / 3) * Math.PI * 2;
+        const sx = Math.cos(an) * 26, sy = hy + Math.sin(an) * 8;
+        const pts: Phaser.Math.Vector2[] = [];
+        for (let k = 0; k < 10; k++) {
+          const r = k % 2 ? 3 : 7.5, b = (k / 10) * Math.PI * 2 - Math.PI / 2;
+          pts.push(new Phaser.Math.Vector2(sx + Math.cos(b) * r, sy + Math.sin(b) * r));
+        }
+        f.veil.fillStyle(0xffd166, Math.sin(an) > 0 ? 1 : 0.55).fillPoints(pts, true);
+      }
+    }
+
     let depth = DEPTH.actors + f.y;
     if (f.heldBy) depth = DEPTH.actors + f.heldBy.y + 0.5;
     if (f.state === 'falling') {
       if (f.fallCause === 'noyade') depth = DEPTH.stage - 0.8;
-      else if (f.fallCause === 'ebouillante') depth = DEPTH.stage + 0.32;  // dans le bassin          // sous les berges, dans l'eau
+      else if (f.fallCause === 'ebouillante') depth = DEPTH.stage + 0.32; // dans le bassin
       else if (f.fallHole) depth = DEPTH.traps + 0.6;                    // dans la trappe
       else depth = isFloor(f.x, f.y + 60) ? DEPTH.behind : DEPTH.actors + f.y; // derrière un bord ou devant
     }
@@ -617,6 +645,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
     o.flash = 0.08;
     o.lastHit = { pid: by.pid, t: this.clock };
     if (Math.abs(dx) > 0.2) o.facing = dx > 0 ? -1 : 1;
+    this.fx.impact(o.x - (dx / len) * 14, o.y - o.z - 70, Math.min(1, (dmg / 12) * (base / 520)));
+    o.rig.squash(3);
   }
 
   private tryGrab(f: Fighter): void {
@@ -1000,6 +1030,8 @@ export class FosseScene extends Phaser.Scene implements Combat {
     o.flash = 0.1;
     if (by && by !== o.pid) o.lastHit = { pid: by, t: this.clock };
     if (Math.abs(dx) > 0.2) o.facing = dx > 0 ? -1 : 1;
+    this.fx.impact(o.x, o.y - o.z - 70, Math.min(1, dmg / 14), 0xff9a3a);
+    o.rig.squash(3);
   }
 
   bleed(x: number, y: number, n: number): void {

@@ -69,7 +69,7 @@ function torso(): string {
     el('polygon', { points: '6,-88 25,-88 33,-34 9,-34', fill: 'url(#haori)', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' });
 }
 
-type Mood = 'calm' | 'angry' | 'happy' | 'dead';
+type Mood = 'calm' | 'angry' | 'happy' | 'dead' | 'hurt';
 function face(cx: number, cy: number, r: number, mood: Mood, iris: string): string {
   let s = '';
   const ex = [cx + r * 0.02, cx + r * 0.5];
@@ -78,6 +78,13 @@ function face(cx: number, cy: number, r: number, mood: Mood, iris: string): stri
     for (const x of ex) s += el('path', { d: `M ${f1(x - 6)} ${f1(ey - 6)} l 12 12 m 0 -12 l -12 12`, stroke: INK, 'stroke-width': 3.2, 'stroke-linecap': 'round' });
     s += el('path', { d: `M ${f1(cx + r * 0.08)} ${f1(cy + r * 0.52)} q 9 6 18 0`, fill: 'none', stroke: INK, 'stroke-width': 2.5 });
     s += el('ellipse', { cx: cx + r * 0.3, cy: cy + r * 0.66, rx: 4.5, ry: 6.5, fill: '#ff6b8a', stroke: INK, 'stroke-width': 1.5 });
+    return s;
+  }
+  if (mood === 'hurt') {
+    // yeux plissés « > < », bouche tordue, goutte de sueur
+    s += el('path', { d: `M ${f1(ex[0] - 6)} ${f1(ey - 6)} l 9 6 l -9 6 M ${f1(ex[1] + 6)} ${f1(ey - 6)} l -9 6 l 9 6`, fill: 'none', stroke: INK, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    s += el('path', { d: `M ${f1(cx + r * 0.04)} ${f1(cy + r * 0.58)} q 5 -6 10 0 q 5 6 10 0`, fill: 'none', stroke: INK, 'stroke-width': 2.5, 'stroke-linecap': 'round' });
+    s += el('path', { d: `M ${f1(cx - r * 0.7)} ${f1(cy - r * 0.35)} q -6 9 0 12 q 6 -3 0 -12 z`, fill: '#9fe0ff', stroke: INK, 'stroke-width': 1.5 });
     return s;
   }
   for (const x of ex) {
@@ -244,5 +251,60 @@ export function partDataUrl(part: Part, color: number, acc: AccessoryId): string
     body = legs('idle') + el('ellipse', { cx: 0, cy: -40, rx: 16, ry: 5, fill: RED });
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vb[2] * 2}" height="${vb[3] * 2}" viewBox="${vb.join(' ')}"><defs>${patternDef(color)}</defs>${body}</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+/* ------------------------------------------------------------ squelette animé (jeu) */
+
+/** Pièces du personnage articulé : chacune tourne autour de son pivot. */
+export type RigPiece = 'head-calm' | 'head-angry' | 'head-happy' | 'head-hurt' | 'torso' | 'armB' | 'armF' | 'fist' | 'legB' | 'legF';
+export const RIG_PIECES: RigPiece[] = ['head-calm', 'head-angry', 'head-happy', 'head-hurt', 'torso', 'armB', 'armF', 'fist', 'legB', 'legF'];
+/** Points d'attache dans le repère du personnage (pieds en 0, 0). */
+export const RIG = { hipY: -40, hipB: -7, hipF: 8, shoulderB: [-15, -84], shoulderF: [13, -84], neck: [0, -90], armLen: 46 } as const;
+/** Pixels de texture par unité de dessin (plus net quand la caméra zoome). */
+export const RIG_RES = 2;
+
+const RIG_VB: Record<'head' | 'torso' | 'arm' | 'leg', [number, number, number, number]> = {
+  head: [-64, -74, 128, 118],   // centre de la tête en (0, 0), pivot au cou (-4, 30)
+  torso: [-36, -92, 72, 62],    // pivot à la taille (0, -40)
+  arm: [-34, -6, 68, 80],       // pivot à l'épaule (0, 0) ; large pour l'éventail et la lanterne
+  leg: [-19, -4, 38, 50],       // pivot à la hanche (0, 0)
+};
+const PIVOT = { head: [-4, 30], torso: [0, -40], arm: [0, 0], leg: [0, 0] } as const;
+
+const kindOf = (p: RigPiece) => (p.startsWith('head') ? 'head' : p === 'torso' ? 'torso' : p.startsWith('leg') ? 'leg' : 'arm');
+
+/** Origine (0..1) de la texture d'une pièce, pour que Phaser la fasse tourner autour du pivot. */
+export function rigOrigin(p: RigPiece): [number, number] {
+  const k = kindOf(p), vb = RIG_VB[k], pv = PIVOT[k];
+  return [(pv[0] - vb[0]) / vb[2], (pv[1] - vb[1]) / vb[3]];
+}
+
+function leg(back: boolean): string {
+  const fill = back ? '#1a1d38' : NAVY;
+  return el('ellipse', { cx: 3, cy: 41, rx: 10, ry: 4.5, fill: '#5a3a22', stroke: INK, 'stroke-width': 2 }) +
+    el('polygon', { points: '-11,0 11,0 15,39 -14,39', fill, stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }) +
+    el('path', { d: 'M 1 3 L 2 36', stroke: back ? '#2a2e52' : '#3a3f6a', 'stroke-width': 2.5, fill: 'none' });
+}
+
+export function rigPieceDataUrl(piece: RigPiece, color: number, acc: AccessoryId): string {
+  const tip = PLAYER_COLORS[color] ?? PLAYER_COLORS[0];
+  const k = kindOf(piece), vb = RIG_VB[k];
+  let body = '';
+  if (k === 'head') {
+    const mood = piece.slice(5) as Mood;
+    body = hairBack(0, 0, HEAD_R, tip) + el('circle', { cx: 0, cy: 0, r: HEAD_R, fill: SKIN, stroke: INK, 'stroke-width': 2.5 }) +
+      face(0, 0, HEAD_R, mood, IRIS[color] ?? IRIS[0]) + hairFront(0, 0, HEAD_R) + accessory(acc, 0, 0, HEAD_R);
+  } else if (k === 'torso') {
+    body = torso();
+  } else if (k === 'leg') {
+    body = leg(piece === 'legB');
+  } else {
+    body = arm(0, piece === 'fist');
+    if (piece === 'armB') body += el('polygon', { points: `${-ARM_W / 2},0 ${ARM_W / 2},0 ${ARM_W},${ARM_L} ${-ARM_W},${ARM_L}`, fill: '#000', opacity: 0.22 });
+    if (piece === 'armF' && (acc === 'eventail' || acc === 'lanterne')) body += held(acc, 0, ARM_L + 4);
+  }
+  const w = vb[2] * RIG_RES, h = vb[3] * RIG_RES;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${vb.join(' ')}"><defs>${patternDef(color)}</defs>${body}</svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
