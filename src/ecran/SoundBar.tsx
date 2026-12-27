@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { audio } from './audio/engine';
 import { SPEAKERS, type Speaker, voice } from './audio/voice';
+import { motion } from './motion';
 import { quality } from './game/lighting';
 
 const snapAudio = () => `${audio.unlocked}|${audio.muted}|${JSON.stringify(audio.vol)}`;
@@ -18,6 +19,7 @@ export function SoundBar() {
   useSyncExternalStore(audio.subscribe, snapAudio);
   useSyncExternalStore(voice.subscribe, snapVoice);
   const [open, setOpen] = useState(false);
+  const [calm, setCalm] = useState(motion.calm);
   const [high, setHigh] = useState(quality.high);
 
   useEffect(() => {
@@ -66,6 +68,10 @@ export function SoundBar() {
             <button type="button" onClick={() => { quality.set(!high); setHigh(!high); }}>
               {high ? 'Élevés (lueurs, contours)' : 'Légers (PC lent)'}
             </button>
+          </label>
+          <label className="voice-pick">
+            <span>Animations</span>
+            <button type="button" onClick={() => { motion.set(!calm); setCalm(!calm); }}>{calm ? 'Coupées' : 'Actives'}</button>
           </label>
         </div>
       )}

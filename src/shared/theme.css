@@ -51,6 +51,5 @@ button { font-family: inherit; }
 .btn.primary { background: var(--torii); border-color: var(--torii); color: var(--cream); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
+/* téléphone : réglage du système ; écran : menu Volume (src/ecran/motion.ts) */
+.calm *, .calm *::before, .calm *::after { animation: none !important; transition: none !important; }

@@ -1,6 +1,7 @@
 // Personnage du salon et des résultats : il respire, cligne des yeux et change parfois de pose.
 import { useEffect, useState } from 'react';
 import { type CharacterOptions, characterDataUrl } from '../shared/art/character';
+import { motion } from './motion';
 
 type Look = Pick<CharacterOptions, 'pose' | 'mood'>;
 const REST: Look = { pose: 'idle' };
@@ -15,7 +16,7 @@ interface Props extends Pick<CharacterOptions, 'color' | 'acc'> { width: number;
 export function LiveCharacter({ color, acc, width, className = '', mode = 'lobby' }: Props) {
   const [look, setLook] = useState<Look>(mode === 'winner' ? { pose: 'jump', mood: 'laugh' } : mode === 'dead' ? { pose: 'idle', mood: 'dizzy' } : { pose: 'jump' });
   useEffect(() => {
-    if (mode === 'dead' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (mode === 'dead' || motion.calm) return;
     let id = 0;
     const show = (l: Look, ms: number, then: () => void) => { setLook(l); id = window.setTimeout(then, ms); };
     const rest = () => show(REST, 900 + Math.random() * 2600, () => {

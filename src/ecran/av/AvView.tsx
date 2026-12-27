@@ -5,6 +5,8 @@ import { AMBIANCES, AV_SKIPS, KIND_NAME, LEVELS, isVote, sideName, type AvPublic
 import { characterDataUrl } from '../../shared/art/character';
 import { Backdrop } from '../Backdrop';
 import { LiveCharacter } from '../LiveCharacter';
+import { Confetti } from '../Confetti';
+import { motion } from '../motion';
 import { audio } from '../audio/engine';
 import { nameClip, voice } from '../audio/voice';
 import { line } from '../game/lines';
@@ -46,6 +48,7 @@ export function AvView({ snap, av }: { snap: HostSnapshot; av: AvPublic }) {
         </header>
         {av.step === 'write' && <Writing snap={snap} av={av} host={host} />}
         {(av.step === 'spin' || av.step === 'choose') && (cur || special) && <Wheel key={av.step === 'spin' ? av.seq : av.seq - 1} players={snap.players} av={av} cur={cur} />}
+        {(av.step === 'announce' || av.step === 'result') && <Confetti key={av.step} />}
         {(av.step === 'announce' || av.step === 'result' || av.step === 'gage' || (av.step === 'card' && special)) && <Special players={snap.players} av={av} />}
         {av.step === 'card' && !special && cur && (
           <section className={`av-card ${av.kind}`} key={av.card} aria-live="polite">
@@ -60,6 +63,7 @@ export function AvView({ snap, av }: { snap: HostSnapshot; av: AvPublic }) {
         )}
         {av.step === 'end' && (
           <section className="av-end">
+            <Confetti n={110} />
             <h2 className="display">C'est fini !</h2>
             <div className="av-row">{snap.players.map((p) => <LiveCharacter key={p.pid} color={p.color} acc={p.acc} width={130} mode="winner" />)}</div>
             <p className="av-hint">Ce qui s'est dit ici reste ici. Les cartes sont effacées.</p>
@@ -212,20 +216,20 @@ const R = 250;
 function Wheel({ players, av, cur }: { players: PlayerPublic[]; av: AvPublic; cur?: PlayerPublic }) {
   // les quartiers sont figés pendant le tour, même si quelqu'un se déconnecte
   const [list] = useState(() => { const on = players.filter((p) => p.connected || p.pid === cur?.pid); return on; });
-  const g = useRef<SVGGElement>(null);
+  const g = useRef<SVGGElement>(null), flap = useRef<SVGPathElement>(null);
   // le quartier doré, en dernier : tour spécial
   const n = list.length + (av.cfg.special ? 1 : 0), step = 360 / n, idx = cur ? list.findIndex((p) => p.pid === cur.pid) : n - 1;
   useEffect(() => {
     const el = g.current;
     if (!el || av.step !== 'spin') return;
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const calm = motion.calm;
     const target = (calm ? 0 : 360 * 5) - (idx + 0.5 + (Math.random() - 0.5) * 0.6) * step, dur = SPIN_MS - 500, t0 = performance.now();
     let raf = 0, last = 0;
     const frame = (now: number) => {
       const k = calm ? 1 : Math.min(1, (now - t0) / dur), a = target * (1 - Math.pow(1 - k, 3.2));
       el.setAttribute('transform', `rotate(${a})`);
       const tick = Math.floor(a / Math.max(step, 30));
-      if (tick !== last) { last = tick; audio.play('tick', 0, 0.7); }
+      if (tick !== last) { last = tick; audio.play('tick', 0, 0.7); if (!calm) flap.current?.animate([{ transform: 'rotate(-20deg)' }, { transform: 'rotate(0)' }], 110); }
       if (k < 1) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -267,8 +271,9 @@ function Wheel({ players, av, cur }: { players: PlayerPublic[]; av: AvPublic; cu
         </g>
         <circle r={34} fill="#c8102e" stroke="#1a0e06" strokeWidth={4} />
         <text textAnchor="middle" y={12} fontSize={34} fill="#fff6e8" fontFamily="'Reggae One', sans-serif">祭</text>
-        <path d="M-22 -286 L22 -286 L0 -238 Z" fill="#ffb347" stroke="#1a0e06" strokeWidth={4} />
+        <path ref={flap} style={{ transformBox: 'fill-box', transformOrigin: '50% 0' }} d="M-22 -286 L22 -286 L0 -238 Z" fill="#ffb347" stroke="#1a0e06" strokeWidth={4} />
       </svg>
+      {done && <Confetti />}
       {done && cur && (
         <div className="av-chosen">
           <LiveCharacter color={cur.color} acc={cur.acc} width={250} />
