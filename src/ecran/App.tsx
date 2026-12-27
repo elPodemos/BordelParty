@@ -4,6 +4,7 @@ import { Lobby } from './Lobby';
 import { GameView } from './GameView';
 import { AvView } from './av/AvView';
 import { Results } from './Results';
+import { Rejoin } from './Rejoin';
 import { SoundBar } from './SoundBar';
 import { audio } from './audio/engine';
 import { voice } from './audio/voice';
@@ -18,20 +19,14 @@ export function App({ net }: { net: HostNet }) {
 
   if (snap.phase === 'lobby') return <><Lobby snap={snap} /><SoundBar /></>;
 
-  if (snap.phase === 'av' && snap.av) return <><AvView snap={snap} av={snap.av} /><SoundBar /></>;
+  if (snap.phase === 'av' && snap.av) return <><AvView snap={snap} av={snap.av} /><Rejoin snap={snap} /><SoundBar /></>;
 
-  const missing = snap.players.filter((p) => !p.connected);
   const host = snap.players.find((p) => p.pid === snap.hostPid);
   return (
     <div className="game-wrap">
       <GameView net={net} />
       <SoundBar />
-      {missing.length > 0 && (
-        <div className="banner" role="status">
-          {missing.map((p) => p.name).join(', ')} {missing.length > 1 ? 'sont déconnectés' : 'est déconnecté'} : rescanne le QR pour revenir.
-          {snap.phase === 'playing' && host ? ` ${host.name} peut mettre en pause.` : ''}
-        </div>
-      )}
+      <Rejoin snap={snap} top />
       {snap.phase === 'ended' && snap.result && <Results result={snap.result} players={snap.players} hostName={host?.name ?? null} />}
       {snap.phase === 'paused' && (
         <div className="pause-screen">

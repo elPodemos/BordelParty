@@ -4,6 +4,7 @@ import { ACCESSORIES, COLOR_NAMES, PLAYER_COLORS, type PlayerPublic } from '../s
 import { characterDataUrl } from '../shared/art/character';
 import { enterGameMode } from './device';
 import { AvSetup } from './AvPhone';
+import { Absents } from './Absents';
 
 interface Props { net: ClientNet; snap: ClientSnapshot; me: PlayerPublic }
 
@@ -59,6 +60,7 @@ export function PhoneLobby({ net, snap, me }: Props) {
                 Lancer La Fosse
               </button>
             )}
+            <Absents net={net} snap={snap} />
           </>
         ) : (
           <p className="lead small">L’hôte va lancer la partie. Prépare-toi !</p>

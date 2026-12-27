@@ -3,7 +3,7 @@
 // et « input » (rapide : joystick et boutons, les paquets perdus ne sont pas renvoyés).
 import Peer, { type DataConnection } from 'peerjs';
 import {
-  type AvPublic, type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic, type RoundResult,
+  type AvPublic, type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic, type Refusal, type RoundResult,
   MAX_PLAYERS, PLAYER_COLORS, cleanName, isAccessory,
 } from '../protocol';
 import { PEER_OPTIONS, peerIdFor, randomCode } from './peer';
@@ -14,6 +14,7 @@ export interface HostPlayer extends PlayerPublic {
   joinedAt: number;
   input: { x: number; y: number; b: number; q: number; tap: number }; // tap : appuis reçus depuis la dernière image (un appui très bref n'est pas perdu)
   ctrl?: DataConnection;
+  seen: number; // dernier signe de vie
 }
 
 export interface HostSnapshot {
@@ -28,12 +29,15 @@ export interface HostSnapshot {
 }
 
 const ROOM_KEY = 'bp-room';
-const LOBBY_GRACE_MS = 20_000; // un téléphone déconnecté dans le salon garde sa place 20 s
+const LOBBY_GRACE_MS = 10 * 60_000; // un téléphone déconnecté garde sa place 10 min dans le salon (moins si le salon est plein)
+// Un téléphone en veille ne ferme pas sa connexion : c'est son silence qui le trahit (il fait signe toutes les 2 s).
+const SILENCE_MS = 8000;
 
 export class HostNet extends Store<HostSnapshot> {
   readonly players = new Map<string, HostPlayer>();
   private avGame?: AvGame;
   private peer?: Peer;
+  private watch?: number;
   private removeTimers = new Map<string, number>();
 
   constructor() {
@@ -69,14 +73,29 @@ export class HostNet extends Store<HostSnapshot> {
 
   /** Démarre le salon. Après un rechargement de la page, on réutilise le même code pour que les téléphones se reconnectent seuls. */
   start(): void {
+    this.watchSilence();
     const saved = sessionStorage.getItem(ROOM_KEY);
     this.open(saved ?? randomCode(), saved ? 8 : 0);
   }
 
   /** Ferme le salon (utile si on change de page ou pour les tests). */
   stop(): void {
+    clearInterval(this.watch);
     this.peer?.destroy();
     this.peer = undefined;
+  }
+
+  private watchSilence(): void {
+    let last = Date.now();
+    clearInterval(this.watch);
+    this.watch = window.setInterval(() => {
+      const now = Date.now(), frozen = now - last > 3000;
+      last = now;
+      for (const [pid, p] of this.players) {
+        if (frozen) p.seen = now; // c'est l'écran qui dormait, pas les téléphones
+        else if (p.connected && now - p.seen > SILENCE_MS) this.away(pid, p);
+      }
+    }, 1000);
   }
 
   private open(code: string, sameCodeRetries: number): void {
@@ -116,6 +135,7 @@ export class HostNet extends Store<HostSnapshot> {
       conn.on('data', (raw) => {
         const m = raw as InputMsg;
         const p = this.players.get(pid);
+        if (p) this.alive(p);
         if (!p || !m || m.t !== 'i' || typeof m.q !== 'number' || m.q <= p.input.q) return;
         const b = (m.b | 0) & 15;
         p.input = { x: clamp1(m.x), y: clamp1(m.y), b, q: m.q, tap: p.input.tap | (b & ~p.input.b) };
@@ -131,24 +151,30 @@ export class HostNet extends Store<HostSnapshot> {
   private onCtrl(pid: string, conn: DataConnection, m: ClientMsg): void {
     if (!m || typeof m !== 'object') return;
     const p = this.players.get(pid);
+    // une page remplacée par une autre n'a plus la main
+    if (m.t !== 'hello' && p?.ctrl !== conn) return;
+    if (p && m.t !== 'hello') this.alive(p);
     switch (m.t) {
       case 'hello': {
         let player = p;
         if (!player) {
+          if (m.resume) return this.refuse(conn, 'gone');
           // Action ou Vérité : on peut arriver en cours de route
           if (this.phase !== 'lobby' && this.phase !== 'av') return this.refuse(conn, 'locked');
+          if (this.players.size >= MAX_PLAYERS && this.phase === 'lobby') this.dropOldest();
           if (this.players.size >= MAX_PLAYERS) return this.refuse(conn, 'full');
           player = {
             pid, name: cleanName(m.name), color: this.freeColor(m.color, pid), acc: isAccessory(m.acc) ? m.acc : 'aucun',
-            connected: true, ghost: false, weapon: null, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1, tap: 0 },
+            connected: true, ghost: false, weapon: null, joinedAt: Date.now(), input: { x: 0, y: 0, b: 0, q: -1, tap: 0 }, seen: Date.now(),
           };
           this.players.set(pid, player);
         }
         const t = this.removeTimers.get(pid);
         if (t) { clearTimeout(t); this.removeTimers.delete(pid); }
-        if (player.ctrl && player.ctrl !== conn) player.ctrl.close();
+        if (player.ctrl && player.ctrl !== conn) this.refuse(player.ctrl, 'replaced');
         player.ctrl = conn;
         player.connected = true;
+        player.seen = Date.now();
         player.input = { x: 0, y: 0, b: 0, q: -1, tap: 0 }; // nouvelle session : les numéros de séquence repartent de zéro
         this.refresh();
         break;
@@ -164,6 +190,14 @@ export class HostNet extends Store<HostSnapshot> {
       case 'host': {
         if (pid !== this.hostPid) return;
         this.hostAction(m.a);
+        break;
+      }
+      case 'kick': {
+        const out = this.players.get(m.pid);
+        if (pid !== this.hostPid || !out || out.connected || (this.phase !== 'lobby' && this.phase !== 'av')) return;
+        this.forget(m.pid);
+        this.refresh();
+        this.avGame?.left(m.pid);
         break;
       }
       case 'av': {
@@ -212,11 +246,37 @@ export class HostNet extends Store<HostSnapshot> {
     const p = this.players.get(pid);
     if (!p || p.ctrl !== conn) return;
     p.ctrl = undefined;
+    this.away(pid, p);
+  }
+
+  private alive(p: HostPlayer): void {
+    p.seen = Date.now();
+    if (p.connected || !p.ctrl) return;
+    p.connected = true; // il ne faisait que dormir
+    const t = this.removeTimers.get(p.pid);
+    if (t) { clearTimeout(t); this.removeTimers.delete(p.pid); }
+    this.refresh();
+  }
+
+  private away(pid: string, p: HostPlayer): void {
+    if (!p.connected) return;
     p.connected = false;
     p.input = { x: 0, y: 0, b: 0, q: p.input.q, tap: 0 };
     // En partie, le joueur garde sa place indéfiniment (l'hôte peut mettre en pause pour l'attendre).
     if (this.phase === 'lobby') this.scheduleRemoval(pid);
     this.refresh();
+  }
+
+  /** Salon plein : la place du téléphone absent depuis le plus longtemps se libère. */
+  private dropOldest(): void {
+    const p = [...this.players.values()].filter((x) => !x.connected).sort((a, b) => a.seen - b.seen)[0];
+    if (p) this.forget(p.pid);
+  }
+
+  private forget(pid: string): void {
+    clearTimeout(this.removeTimers.get(pid));
+    this.removeTimers.delete(pid);
+    this.players.delete(pid);
   }
 
   private scheduleRemoval(pid: string): void {
@@ -228,7 +288,7 @@ export class HostNet extends Store<HostSnapshot> {
     }, LOBBY_GRACE_MS));
   }
 
-  private refuse(conn: DataConnection, reason: 'full' | 'locked'): void {
+  private refuse(conn: DataConnection, reason: Refusal): void {
     this.send(conn, { t: 'refused', reason });
     window.setTimeout(() => conn.close(), 500);
   }
@@ -253,12 +313,9 @@ export class HostNet extends Store<HostSnapshot> {
 
   /** Recalcule l'hôte, met à jour l'écran et prévient tous les téléphones. */
   private refresh(): void {
-    let hostPid = this.snap.hostPid;
-    const current = hostPid ? this.players.get(hostPid) : undefined;
-    if (!current || !current.connected) {
-      const next = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
-      hostPid = next ? next.pid : current ? current.pid : null;
-    }
+    // l'hôte est le plus ancien encore là : s'il s'absente, un autre prend le relais, et il retrouve son rôle en revenant
+    const old = this.snap.hostPid, next = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    const hostPid = next ? next.pid : old && this.players.has(old) ? old : null;
     const players = [...this.players.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map(({ pid, name, color, acc, connected, ghost, weapon }) => ({ pid, name, color, acc, connected, ghost, weapon }));

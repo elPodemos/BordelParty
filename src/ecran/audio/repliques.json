@@ -37,6 +37,13 @@
     "avTour": ["Action, ou vérité ?", "C'est ton tour ! Action, ou vérité ?", "La roue a parlé. Action, ou vérité ?", "Pas de chance ! Action, ou vérité ?"],
     "avVerite": ["Vérité ! On veut tous les détails.", "Vérité ! Et on saura si tu mens.", "Vérité ! Silence dans la salle."],
     "avAction": ["Action ! Sortez les téléphones.", "Action ! On te regarde.", "Action ! Du courage."],
+    "avGroupe": ["Tout le monde joue ! Sortez vos téléphones.", "Personne n'y échappe ! À vous de voter."],
+    "avDuo": ["Un duo ! Vous êtes dans le même bateau.", "Deux pour le prix d'un ! C'est un duo."],
+    "avDuel": ["Un duel ! Et il y aura un gage.", "Duel ! Un seul repartira la tête haute."],
+    "avEquipe": ["Tout le monde en équipe ! Choisissez bien vos ennemis.", "Bataille d'équipes ! Les perdants auront un gage."],
+    "avResultat": ["Le peuple a parlé !", "Les résultats sont là ! Pas de réclamation."],
+    "avGage": ["Et voilà le gage ! C'est mérité.", "Aux perdants, le gage ! Avec le sourire."],
+    "avTemps": ["Temps écoulé !", "Stop ! C'est fini."],
     "avFin": ["C'est terminé ! Ce qui s'est dit ici reste ici.", "Plus de cartes ! Vous pouvez de nouveau vous regarder dans les yeux."],
     "test": ["Bienvenue dans la Fosse ! Je serai votre commentateur ce soir."]
   },

@@ -36,7 +36,8 @@
 .slot.filled { animation: pop 0.45s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .slot.empty { border-style: dashed; justify-content: center; }
-.slot.gone { opacity: 0.55; }
+.slot.gone { border-style: dashed; }
+.slot-qr { width: 100%; max-width: 165px; border-radius: 8px; margin: 26px 0 6px; }
 .slot-char { width: 75%; max-width: 150px; height: auto; }
 .slot-name { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crown { color: var(--gold); font-size: 20px; }
@@ -52,10 +53,16 @@
 /* ---------- Partie */
 .game-wrap { position: fixed; inset: 0; overflow: hidden; }
 .game-canvas { position: absolute; inset: 0; z-index: 1; }
-.banner {
-  position: absolute; z-index: 3; left: 50%; bottom: 24px; transform: translateX(-50%);
-  background: #c8102e; color: var(--cream); padding: 12px 22px; border-radius: 999px; font-size: 18px; font-weight: 700; max-width: 90vw; text-align: center;
-}
+/* QR codes des absents : dans les coins, y compris par-dessus la pause et les résultats */
+.rejoin { position: fixed; left: 18px; right: 18px; bottom: 18px; z-index: 6; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+.rejoin.top { bottom: auto; top: 92px; align-items: flex-start; }
+.rejoin ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; align-items: flex-end; }
+.rejoin li { width: clamp(132px, 11.5vw, 220px); padding: 8px 8px 10px; display: flex; flex-direction: column; align-items: center; background: rgba(12, 16, 48, 0.94); border: 3px solid; border-radius: 14px; text-align: center; animation: rejoin 0.4s 1.2s both; }
+.rejoin img { width: 100%; border-radius: 8px; display: block; }
+.rejoin strong { font-size: 19px; line-height: 1.3; margin-top: 4px; }
+.rejoin span { font-size: 14px; color: var(--cream); }
+.rejoin .more { width: auto; padding: 8px 14px; font-size: 22px; font-weight: 700; color: var(--cream); border-color: var(--gold); }
+@keyframes rejoin { from { opacity: 0; transform: translateY(30px); } }
 .pause-screen {
   position: absolute; inset: 0; z-index: 4; background: rgba(12, 16, 48, 0.78);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px;

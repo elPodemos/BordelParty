@@ -4,10 +4,11 @@ type WakeLockSentinel = { release(): Promise<void> };
 type NavigatorWithWakeLock = Navigator & { wakeLock?: { request(t: 'screen'): Promise<WakeLockSentinel> } };
 type OrientationWithLock = ScreenOrientation & { lock?: (o: 'landscape') => Promise<void> };
 
-let wake: WakeLockSentinel | null = null;
+let wanted = false;
 
 async function requestWake(): Promise<void> {
-  try { wake = (await (navigator as NavigatorWithWakeLock).wakeLock?.request('screen')) ?? null; } catch { wake = null; }
+  wanted = true;
+  try { await (navigator as NavigatorWithWakeLock).wakeLock?.request('screen'); } catch { /* refusé (batterie faible…) : on réessaiera au prochain réveil */ }
 }
 
 /** Garde l'écran allumé, sans plein écran ni paysage. */
@@ -25,5 +26,5 @@ export async function enterGameMode(): Promise<void> {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && wake) void requestWake();
+  if (document.visibilityState === 'visible' && wanted) void requestWake();
 });

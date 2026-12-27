@@ -32,8 +32,19 @@ export const AMBIANCES = [
   { id: 'drole', label: 'Drôle' },
   { id: 'trash', label: 'Trash' },
   { id: 'coquin', label: 'Coquin' },
+  { id: 'apero', label: 'Apéro' },
+  { id: 'nouvelan', label: 'Nouvel An' },
+  { id: 'dilemmes', label: 'Dilemmes' },
 ] as const;
 export type Ambiance = (typeof AMBIANCES)[number]['id'];
+export const LEVELS = [
+  { id: 'soft', label: 'Tranquille' },
+  { id: 'mix', label: 'Mélangé' },
+  { id: 'ose', label: 'Osé' },
+] as const;
+export type Level = (typeof LEVELS)[number]['id'];
+/** Cartes qu'on peut skipper à chaque tour. */
+export const AV_SKIPS = 3;
 export const AV_MAX_CARDS = 10;
 export const AV_TEXT_MAX = 180;
 
@@ -42,25 +53,63 @@ export interface AvConfig {
   verite: number;          // à écrire par personne (mode perso)
   action: number;
   ambiances: Ambiance[];   // mode auto
+  level: Level;            // mode auto
+  special: boolean;        // tours de groupe, duo et équipe (cartes du jeu, dans les deux modes)
 }
+
+/** Tours spéciaux. qui, prefere : tout le monde vote. duo, duel : deux joueurs. equipe : deux équipes. */
+export const SPECIALS = ['qui', 'prefere', 'duo', 'duel', 'equipe'] as const;
+export type SpecialKind = (typeof SPECIALS)[number];
+export type AvKind = CardKind | SpecialKind;
+export const isVote = (k: AvKind | null) => k === 'qui' || k === 'prefere';
+/** secs : durée annoncée par la carte. */
+export interface AvTimer { secs: number; run: boolean; done: boolean }
 
 /** Ce que tout le monde peut voir. Les cartes à venir et leurs auteurs n'y sont jamais. */
 export interface AvPublic {
   cfg: AvConfig;
-  step: 'write' | 'spin' | 'choose' | 'card' | 'end';
+  /** announce : qui joue ce tour spécial. result : résultat d'un vote. gage : pour les perdants d'un duel. */
+  step: 'write' | 'spin' | 'choose' | 'announce' | 'card' | 'result' | 'gage' | 'end';
   seq: number;             // change à chaque étape : un appui en retard est ignoré
-  current: string | null;
-  kind: CardKind | null;
+  current: string | null;  // null pendant un tour spécial
+  kind: AvKind | null;
   card: string | null;
   written: Record<string, Record<CardKind, number>>;
+  skips: number;           // skips restants pour ce tour
   avail: Record<CardKind, boolean>; // reste-t-il une carte pour le joueur désigné ?
   left: Record<CardKind, number> | null; // cartes restantes (mode perso)
+  sides: string[][];       // duo, duel, equipe : les deux camps
+  among: string[];         // qui : les joueurs pour qui on peut voter
+  voted: string[];         // qui a déjà voté (jamais pour quoi, avant le résultat)
+  tally: Record<string, number> | null; // résultat de « qui » : des nombres, jamais les votants
+  camps: string[][] | null; // résultat de « prefere »
+  lost: number | null;     // camp perdant (gage)
+  timer: AvTimer | null;
 }
+
+export const KIND_NAME: Record<AvKind, string> = { verite: 'Vérité', action: 'Action', qui: 'Tout le monde vote', prefere: 'Tu préfères…', duo: 'Duo', duel: 'Duel', equipe: 'Équipes' };
+/** « Équipe Soleil », ou le nom du joueur dans un duel. */
+export function sideName(av: AvPublic, players: { pid: string; name: string }[], i: number): string {
+  if (av.kind === 'equipe') return i ? 'Équipe Lune' : 'Équipe Soleil';
+  return players.find((p) => p.pid === av.sides[i]?.[0])?.name ?? '?';
+}
+
+/** Qui peut faire avancer ou skipper la carte affichée. Partagé pour que téléphone et écran soient d'accord. */
+export function avPlayers(av: AvPublic): string[] {
+  if (av.step === 'gage') return av.sides[av.lost ?? 0] ?? [];
+  if (av.kind === 'duo' || av.kind === 'duel') return av.sides.flat();
+  return av.current ? [av.current] : [];
+}
+export const canNext = (av: AvPublic, pid: string, isHost: boolean) => isHost || (av.kind !== 'duel' || av.step === 'gage') && avPlayers(av).includes(pid);
+/** Les cartes de groupe et d'équipe n'ont pas de joueur désigné : c'est l'hôte qui skippe. */
+export const canSkip = (av: AvPublic, pid: string, isHost: boolean) => avPlayers(av).includes(pid) || (isHost && av.step === 'card' && (isVote(av.kind) || av.kind === 'equipe'));
 
 export type AvCommand =
   | { a: 'write'; kind: CardKind; text: string }
   | { a: 'pick'; kind: CardKind; seq: number }
-  | { a: 'go' | 'next' | 'other' | 'stop'; seq: number };
+  | { a: 'vote'; v: string; seq: number }   // un pid, ou « 0 » / « 1 » pour un dilemme
+  | { a: 'win'; side: number; seq: number } // hôte : camp gagnant d'un duel
+  | { a: 'go' | 'next' | 'skip' | 'stop' | 'timer' | 'reveal'; seq: number };
 
 export interface PlayerPublic {
   pid: string;
@@ -90,18 +139,22 @@ export interface Profile {
 
 export type HostAction = 'start' | 'pause' | 'resume' | 'lobby';
 
+/** gone : la place n'existe plus. replaced : la même place vient d'être ouverte sur une autre page. */
+export type Refusal = 'full' | 'locked' | 'gone' | 'replaced';
+
 /** Téléphone → écran, canal fiable. */
 export type ClientMsg =
-  | ({ t: 'hello' } & Profile)
+  | ({ t: 'hello'; resume?: boolean } & Profile) // resume : reprendre sa place, sans en créer une nouvelle
   | ({ t: 'profile' } & Profile)
   | { t: 'host'; a: HostAction }
+  | { t: 'kick'; pid: string } // hôte : retirer un joueur déconnecté
   | { t: 'av'; m: AvCommand | { a: 'start'; cfg: AvConfig } }
   | { t: 'ping'; s: number };
 
 /** Écran → téléphone, canal fiable. */
 export type HostMsg =
   | { t: 'state'; phase: Phase; players: PlayerPublic[]; hostPid: string | null; result: RoundResult | null; av: AvPublic | null }
-  | { t: 'refused'; reason: 'full' | 'locked' }
+  | { t: 'refused'; reason: Refusal }
   | { t: 'pong'; s: number };
 
 /** Téléphone → écran, canal rapide (paquets perdus non renvoyés). q = numéro de séquence. */

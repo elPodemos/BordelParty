@@ -13,6 +13,7 @@ npm run dev
 1. Sur le PC branché à la télé, ouvrez l'adresse **Network** affichée par le terminal (par exemple `http://192.168.1.52:5173`), pas `localhost`.
 2. Scannez le QR avec chaque téléphone, sur le même wifi.
 3. Le premier téléphone connecté est l'**hôte** : il lance la partie, la met en pause et revient au salon.
+4. Un téléphone en veille ou une page perdue ? Au bout de quelques secondes, l'écran affiche le **QR code personnel** du joueur : le scanner lui rend sa place, même depuis un autre navigateur ou un autre téléphone. Rouvrir la page suffit aussi. L'hôte peut retirer quelqu'un qui est parti.
 
 ## Son et commentateur
 
@@ -44,8 +45,10 @@ Détails et liens dans [public/music/CREDITS.md](public/music/CREDITS.md).
 L'hôte choisit le jeu dans le salon, sur son téléphone. Il faut être au moins deux. Une roue désigne quelqu'un, qui choisit action ou vérité sur son téléphone. Ni points ni votes.
 
 - **On écrit les cartes** : l'hôte règle le nombre de vérités et d'actions par personne (0 à 10 de chaque). C'est anonyme, on ne tombe jamais sur sa propre carte, et on peut en ajouter en cours de partie. Rien n'est enregistré.
-- **Cartes du jeu** : 150 cartes prêtes ([cartes.json](src/ecran/av/cartes.json)), en trois ambiances à combiner (Drôle, Trash, Coquin). `{j}` y est remplacé par le nom d'un autre joueur.
-- « Une autre carte » change de carte ; l'hôte peut passer un absent ou arrêter.
+- **Cartes du jeu** : 480 cartes prêtes ([cartes.json](src/ecran/av/cartes.json)), en six ambiances à combiner (Drôle, Trash, Coquin, Apéro, Nouvel An, Dilemmes) et trois niveaux (Tranquille, Mélangé, Osé). `{j}` y est remplacé par le nom d'un autre joueur.
+- **Tours spéciaux** (désactivables), tous les 3 à 8 tours, dans les deux modes : « Qui ici… » et « Tu préfères » (tout le monde vote sur son téléphone), duo, duel et équipes (à partir de 4). Le groupe désigne le gagnant, l'hôte l'indique, et les perdants reçoivent un petit gage. 306 cartes dans [speciales.json](src/ecran/av/speciales.json) ; un dilemme s'y écrit `choix A | choix B`.
+- **Chrono** : si une action annonce une durée (« pendant trente secondes », « 2 min »), même écrite par un joueur, un compte à rebours se lance depuis le téléphone.
+- **Skip** change de carte, trois fois par tour (en commun pour un duo) ; pour un vote ou un défi d'équipe, c'est l'hôte qui skippe. L'hôte peut aussi passer un absent ou arrêter.
 
 ## Les pièges du Sanctuaire
 

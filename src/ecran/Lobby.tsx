@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import type { HostSnapshot } from '../shared/net/host';
 import { MAX_PLAYERS, PLAYER_COLORS } from '../shared/protocol';
 import { LiveCharacter } from './LiveCharacter';
+import { SeatQr } from './Rejoin';
 import { Backdrop } from './Backdrop';
 
 export function Lobby({ snap }: { snap: HostSnapshot }) {
@@ -51,12 +52,12 @@ export function Lobby({ snap }: { snap: HostSnapshot }) {
                 style={p ? { borderColor: PLAYER_COLORS[p.color] } : undefined}>
                 {p ? (
                   <>
-                    <LiveCharacter className="slot-char" color={p.color} acc={p.acc} width={150} />
+                    {p.connected ? <LiveCharacter className="slot-char" color={p.color} acc={p.acc} width={150} /> : <SeatQr className="slot-qr" code={snap.code} player={p} />}
                     <div className="slot-name">
                       {p.pid === snap.hostPid && <span className="crown" title="Hôte" aria-label="Hôte">♛</span>}
                       {p.name}
                     </div>
-                    {!p.connected && <div className="slot-tag">Reconnexion…</div>}
+                    {!p.connected && <div className="slot-tag">Scanne pour revenir</div>}
                   </>
                 ) : (
                   <div className="slot-wait">En attente</div>
