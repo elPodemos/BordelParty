@@ -22,7 +22,45 @@ export function isAccessory(v: unknown): v is AccessoryId {
   return ACCESSORIES.some((a) => a.id === v);
 }
 
-export type Phase = 'lobby' | 'playing' | 'paused' | 'ended';
+/** playing, paused, ended : La Fosse. av : Action ou Vérité. */
+export type Phase = 'lobby' | 'playing' | 'paused' | 'ended' | 'av';
+
+/* ------------------------------------------------------------ Action ou Vérité */
+
+export type CardKind = 'verite' | 'action';
+export const AMBIANCES = [
+  { id: 'drole', label: 'Drôle' },
+  { id: 'trash', label: 'Trash' },
+  { id: 'coquin', label: 'Coquin' },
+] as const;
+export type Ambiance = (typeof AMBIANCES)[number]['id'];
+export const AV_MAX_CARDS = 10;
+export const AV_TEXT_MAX = 180;
+
+export interface AvConfig {
+  mode: 'perso' | 'auto';  // cartes écrites par les joueurs, ou celles du jeu
+  verite: number;          // à écrire par personne (mode perso)
+  action: number;
+  ambiances: Ambiance[];   // mode auto
+}
+
+/** Ce que tout le monde peut voir. Les cartes à venir et leurs auteurs n'y sont jamais. */
+export interface AvPublic {
+  cfg: AvConfig;
+  step: 'write' | 'spin' | 'choose' | 'card' | 'end';
+  seq: number;             // change à chaque étape : un appui en retard est ignoré
+  current: string | null;
+  kind: CardKind | null;
+  card: string | null;
+  written: Record<string, Record<CardKind, number>>;
+  avail: Record<CardKind, boolean>; // reste-t-il une carte pour le joueur désigné ?
+  left: Record<CardKind, number> | null; // cartes restantes (mode perso)
+}
+
+export type AvCommand =
+  | { a: 'write'; kind: CardKind; text: string }
+  | { a: 'pick'; kind: CardKind; seq: number }
+  | { a: 'go' | 'next' | 'other' | 'stop'; seq: number };
 
 export interface PlayerPublic {
   pid: string;
@@ -57,11 +95,12 @@ export type ClientMsg =
   | ({ t: 'hello' } & Profile)
   | ({ t: 'profile' } & Profile)
   | { t: 'host'; a: HostAction }
+  | { t: 'av'; m: AvCommand | { a: 'start'; cfg: AvConfig } }
   | { t: 'ping'; s: number };
 
 /** Écran → téléphone, canal fiable. */
 export type HostMsg =
-  | { t: 'state'; phase: Phase; players: PlayerPublic[]; hostPid: string | null; result: RoundResult | null }
+  | { t: 'state'; phase: Phase; players: PlayerPublic[]; hostPid: string | null; result: RoundResult | null; av: AvPublic | null }
   | { t: 'refused'; reason: 'full' | 'locked' }
   | { t: 'pong'; s: number };
 

@@ -10,6 +10,9 @@ async function requestWake(): Promise<void> {
   try { wake = (await (navigator as NavigatorWithWakeLock).wakeLock?.request('screen')) ?? null; } catch { wake = null; }
 }
 
+/** Garde l'écran allumé, sans plein écran ni paysage. */
+export function keepAwake(): void { void requestWake(); }
+
 /** À appeler pendant un geste de l'utilisateur (un appui sur un bouton). */
 export async function enterGameMode(): Promise<void> {
   void requestWake();

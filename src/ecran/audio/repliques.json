@@ -33,6 +33,11 @@
     "gong": ["Le gong a sonné ! Attention à la roue de feu !"],
     "tir": ["Le stand de tir est ouvert ! Baissez la tête !"],
     "ponts": ["Les ponts s'écroulent ! Tout le monde à l'eau !"],
+    "avEcrire": ["À vos claviers ! Et soyez cruels.", "Écrivez vos cartes. Personne ne saura que c'est vous."],
+    "avTour": ["Action, ou vérité ?", "C'est ton tour ! Action, ou vérité ?", "La roue a parlé. Action, ou vérité ?", "Pas de chance ! Action, ou vérité ?"],
+    "avVerite": ["Vérité ! On veut tous les détails.", "Vérité ! Et on saura si tu mens.", "Vérité ! Silence dans la salle."],
+    "avAction": ["Action ! Sortez les téléphones.", "Action ! On te regarde.", "Action ! Du courage."],
+    "avFin": ["C'est terminé ! Ce qui s'est dit ici reste ici.", "Plus de cartes ! Vous pouvez de nouveau vous regarder dans les yeux."],
     "test": ["Bienvenue dans la Fosse ! Je serai votre commentateur ce soir."]
   },
   "couleurs": ["Le rouge !", "Le jaune !", "Le vert !", "Le bleu !", "Le violet !", "L'orange !", "Le gris !", "Le blanc !"],

@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import type { ClientNet, ClientSnapshot } from '../shared/net/client';
 import { ACCESSORIES, COLOR_NAMES, PLAYER_COLORS, type PlayerPublic } from '../shared/protocol';
 import { characterDataUrl } from '../shared/art/character';
 import { enterGameMode } from './device';
+import { AvSetup } from './AvPhone';
 
 interface Props { net: ClientNet; snap: ClientSnapshot; me: PlayerPublic }
 
 export function PhoneLobby({ net, snap, me }: Props) {
   const isHost = snap.hostPid === net.pid;
+  const [game, setGame] = useState<'fosse' | 'av'>('fosse');
   const taken = new Set(snap.players.filter((p) => p.pid !== me.pid).map((p) => p.color));
   const update = (patch: Partial<Pick<PlayerPublic, 'color' | 'acc'>>) =>
     net.setProfile({ name: me.name, color: patch.color ?? me.color, acc: patch.acc ?? me.acc });
@@ -44,11 +47,19 @@ export function PhoneLobby({ net, snap, me }: Props) {
         </fieldset>
       </section>
 
-      <section className="lobby-actions">
+      <section className={`lobby-actions ${isHost ? 'host' : ''}`}>
         {isHost ? (
-          <button className="btn primary big" type="button" onClick={() => { void enterGameMode(); net.hostAction('start'); }}>
-            Lancer La Fosse
-          </button>
+          <>
+            <div className="seg" role="group" aria-label="Jeu">
+              <button type="button" aria-pressed={game === 'fosse'} onClick={() => setGame('fosse')}>La Fosse</button>
+              <button type="button" aria-pressed={game === 'av'} onClick={() => setGame('av')}>Action ou Vérité</button>
+            </div>
+            {game === 'av' ? <AvSetup net={net} enough={snap.players.filter((p) => p.connected).length > 1} /> : (
+              <button className="btn primary big" type="button" onClick={() => { void enterGameMode(); net.hostAction('start'); }}>
+                Lancer La Fosse
+              </button>
+            )}
+          </>
         ) : (
           <p className="lead small">L’hôte va lancer la partie. Prépare-toi !</p>
         )}

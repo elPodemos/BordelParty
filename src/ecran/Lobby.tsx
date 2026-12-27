@@ -24,8 +24,8 @@ export function Lobby({ snap }: { snap: HostSnapshot }) {
         <header className="lobby-head">
           <h1 className="display brand">BordelParty</h1>
           <div className="lobby-game">
-            <span className="label">Mini-jeu</span>
-            <span className="display">La Fosse</span>
+            <span className="label">Au programme</span>
+            <span className="display">La Fosse · Action ou Vérité</span>
           </div>
         </header>
 
@@ -66,7 +66,7 @@ export function Lobby({ snap }: { snap: HostSnapshot }) {
           </ul>
           <div className="lobby-hint">
             {host
-              ? <>C'est <strong>{host.name}</strong>, l'hôte, qui lance la partie depuis son téléphone.</>
+              ? <>C'est <strong>{host.name}</strong>, l'hôte, qui choisit le jeu et lance depuis son téléphone.</>
               : 'Le premier téléphone connecté devient l’hôte et lance la partie.'}
           </div>
         </section>

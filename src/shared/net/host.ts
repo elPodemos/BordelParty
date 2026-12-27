@@ -3,11 +3,12 @@
 // et « input » (rapide : joystick et boutons, les paquets perdus ne sont pas renvoyés).
 import Peer, { type DataConnection } from 'peerjs';
 import {
-  type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic, type RoundResult,
+  type AvPublic, type ClientMsg, type HostAction, type HostMsg, type InputMsg, type Phase, type PlayerPublic, type RoundResult,
   MAX_PLAYERS, PLAYER_COLORS, cleanName, isAccessory,
 } from '../protocol';
 import { PEER_OPTIONS, peerIdFor, randomCode } from './peer';
 import { Store } from './store';
+import { AvGame, cleanConfig } from '../../ecran/av/game';
 
 export interface HostPlayer extends PlayerPublic {
   joinedAt: number;
@@ -23,6 +24,7 @@ export interface HostSnapshot {
   hostPid: string | null;
   roundId: number; // change à chaque nouvelle manche
   result: RoundResult | null;
+  av: AvPublic | null; // Action ou Vérité en cours
 }
 
 const ROOM_KEY = 'bp-room';
@@ -30,11 +32,12 @@ const LOBBY_GRACE_MS = 20_000; // un téléphone déconnecté dans le salon gard
 
 export class HostNet extends Store<HostSnapshot> {
   readonly players = new Map<string, HostPlayer>();
+  private avGame?: AvGame;
   private peer?: Peer;
   private removeTimers = new Map<string, number>();
 
   constructor() {
-    super({ status: 'connecting', code: '', phase: 'lobby', players: [], hostPid: null, roundId: 0, result: null });
+    super({ status: 'connecting', code: '', phase: 'lobby', players: [], hostPid: null, roundId: 0, result: null, av: null });
   }
 
   get phase(): Phase { return this.snap.phase; }
@@ -132,7 +135,8 @@ export class HostNet extends Store<HostSnapshot> {
       case 'hello': {
         let player = p;
         if (!player) {
-          if (this.phase !== 'lobby') return this.refuse(conn, 'locked');
+          // Action ou Vérité : on peut arriver en cours de route
+          if (this.phase !== 'lobby' && this.phase !== 'av') return this.refuse(conn, 'locked');
           if (this.players.size >= MAX_PLAYERS) return this.refuse(conn, 'full');
           player = {
             pid, name: cleanName(m.name), color: this.freeColor(m.color, pid), acc: isAccessory(m.acc) ? m.acc : 'aucun',
@@ -162,10 +166,28 @@ export class HostNet extends Store<HostSnapshot> {
         this.hostAction(m.a);
         break;
       }
+      case 'av': {
+        if (!p || !m.m) return;
+        if (m.m.a === 'start') { if (pid === this.hostPid) this.startAv(m.m.cfg); }
+        else if (this.phase === 'av') this.avGame?.command(pid, pid === this.hostPid, m.m);
+        break;
+      }
       case 'ping':
         this.send(conn, { t: 'pong', s: m.s });
         break;
     }
+  }
+
+  private startAv(raw: unknown): void {
+    const again = this.phase === 'av' && this.snap.av?.step === 'end';
+    const cfg = cleanConfig(raw);
+    if (!cfg || !(this.phase === 'lobby' || again) || this.connectedCount() < 2) return;
+    this.avGame?.destroy();
+    const game = new AvGame(cfg, () => [...this.players.values()], () => { if (this.avGame === game) { this.set({ av: game.state }); this.refresh(); } });
+    this.avGame = game;
+    this.set({ phase: 'av', av: game.state, result: null });
+    this.refresh();
+    game.begin();
   }
 
   hostAction(a: HostAction): void {
@@ -177,7 +199,9 @@ export class HostNet extends Store<HostSnapshot> {
     else if (a === 'pause' && phase === 'playing') this.set({ phase: 'paused' });
     else if (a === 'resume' && phase === 'paused') this.set({ phase: 'playing' });
     else if (a === 'lobby' && phase !== 'lobby') {
-      this.set({ phase: 'lobby', result: null });
+      this.avGame?.destroy();
+      this.avGame = undefined;
+      this.set({ phase: 'lobby', result: null, av: null });
       for (const p of this.players.values()) { p.ghost = false; p.weapon = null; }
       for (const [pid, pl] of this.players) if (!pl.connected) this.scheduleRemoval(pid);
     } else return;
@@ -239,7 +263,7 @@ export class HostNet extends Store<HostSnapshot> {
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map(({ pid, name, color, acc, connected, ghost, weapon }) => ({ pid, name, color, acc, connected, ghost, weapon }));
     this.set({ players, hostPid });
-    const msg: HostMsg = { t: 'state', phase: this.snap.phase, players, hostPid, result: this.snap.result };
+    const msg: HostMsg = { t: 'state', phase: this.snap.phase, players, hostPid, result: this.snap.result, av: this.snap.av };
     for (const p of this.players.values()) if (p.ctrl) this.send(p.ctrl, msg);
   }
 

@@ -129,3 +129,36 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
 .btn-weapon { display: flex; flex-direction: column; align-items: center; line-height: 1.1; gap: 2px; padding: 0 6px; text-align: center; }
 .btn-weapon span { font-size: 14px; }
 .btn-weapon small { font-size: 11px; font-weight: 600; opacity: 0.85; }
+
+/* ---------- Choix du jeu et Action ou Vérité */
+textarea, input { -webkit-user-select: text; user-select: text; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 2px solid var(--gold); border-radius: 14px; overflow: hidden; width: 100%; }
+.seg button { min-height: 48px; padding: 8px 10px; border: 0; background: transparent; color: var(--cream); font-size: 16px; font-weight: 700; }
+.seg button[aria-pressed=true] { background: var(--gold); color: var(--night); }
+.lobby-actions.host { flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 480px; justify-self: center; }
+.av-setup { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.stepper { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 17px; }
+.stepper span { flex: 1; }
+.stepper button { width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--gold); background: transparent; color: var(--cream); font-size: 24px; font-weight: 700; }
+.stepper button:disabled { opacity: 0.35; }
+.stepper output { min-width: 28px; text-align: center; font-size: 22px; font-weight: 700; }
+
+.av-phone { display: flex; flex-direction: column; gap: 18px; max-width: 560px; margin: 0 auto; }
+.av-phone header { display: flex; align-items: center; gap: 8px; }
+.av-phone header .label { margin-left: auto; }
+.av-phone section { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+.av-phone footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.av-text { font-size: 21px; color: var(--cream); overflow-wrap: anywhere; }
+.av-write { width: 100%; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.av-write textarea { font: inherit; font-size: 20px; line-height: 1.35; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--gold); background: var(--night-deep); color: var(--cream); width: 100%; resize: none; }
+.av-write textarea::placeholder { color: var(--muted); }
+.av-write textarea:focus-visible { outline: 3px solid var(--sakura); outline-offset: 1px; }
+.av-send { display: flex; align-items: center; justify-content: space-between; color: var(--cream-dim); font-size: 14px; }
+.av-choice { display: grid; gap: 14px; width: 100%; }
+.av-choice button { min-height: 110px; border: 0; border-radius: 18px; color: var(--cream); font-size: 40px; }
+.av-choice .action { background: var(--torii); }
+.av-choice .verite { background: #1b6aa5; }
+.av-choice button:disabled { opacity: 0.4; }
+.av-choice small { display: block; font: 700 14px var(--font-body); }
+.btn.quiet { font-size: 15px; padding: 8px 16px; min-height: 44px; border-color: rgba(255,179,71,.45); background: transparent; }
+@media (orientation: landscape) and (max-height: 520px) { .av-choice { grid-template-columns: 1fr 1fr; } }

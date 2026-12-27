@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { HostNet } from '../shared/net/host';
 import { Lobby } from './Lobby';
 import { GameView } from './GameView';
+import { AvView } from './av/AvView';
 import { Results } from './Results';
 import { SoundBar } from './SoundBar';
 import { audio } from './audio/engine';
@@ -16,6 +17,8 @@ export function App({ net }: { net: HostNet }) {
   }, [snap.phase]);
 
   if (snap.phase === 'lobby') return <><Lobby snap={snap} /><SoundBar /></>;
+
+  if (snap.phase === 'av' && snap.av) return <><AvView snap={snap} av={snap.av} /><SoundBar /></>;
 
   const missing = snap.players.filter((p) => !p.connected);
   const host = snap.players.find((p) => p.pid === snap.hostPid);

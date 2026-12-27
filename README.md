@@ -1,7 +1,7 @@
 # BordelParty
 
 Jeu de soirée : la télé (ou le PC) affiche la partie, les téléphones servent de manettes.
-Premier mini-jeu : **La Fosse**, une arène où il faut éliminer les autres, dans l'ambiance « Matsuri de Sang ».
+Deux jeux, dans l'ambiance « Matsuri de Sang » : **La Fosse**, une arène où il faut éliminer les autres, et **Action ou Vérité**.
 
 ## Jouer en local
 
@@ -39,6 +39,14 @@ Détails et liens dans [public/music/CREDITS.md](public/music/CREDITS.md).
 - Toutes les 20 à 35 secondes, un événement secoue l'arène : vent divin, saké renversé (ça glisse), pleine lune (gravité faible), pluie de lanternes en feu, livraison d'armes.
 - Mort, on devient fantôme : **Coup** pousse les vivants, **Agir** actionne les leviers, le gong et le bouton.
 
+## Action ou Vérité
+
+L'hôte choisit le jeu dans le salon, sur son téléphone. Il faut être au moins deux. Une roue désigne quelqu'un, qui choisit action ou vérité sur son téléphone. Ni points ni votes.
+
+- **On écrit les cartes** : l'hôte règle le nombre de vérités et d'actions par personne (0 à 10 de chaque). C'est anonyme, on ne tombe jamais sur sa propre carte, et on peut en ajouter en cours de partie. Rien n'est enregistré.
+- **Cartes du jeu** : 150 cartes prêtes ([cartes.json](src/ecran/av/cartes.json)), en trois ambiances à combiner (Drôle, Trash, Coquin). `{j}` y est remplacé par le nom d'un autre joueur.
+- « Une autre carte » change de carte ; l'hôte peut passer un absent ou arrêter.
+
 ## Les pièges du Sanctuaire
 
 - **Véranda** : la hache-pendule balaie la bande marquée ; le gong (ou le temps) lance la roue de feu.
@@ -62,6 +70,7 @@ Chaque push sur `main` déclenche `.github/workflows/deploy.yml`, qui construit 
 | Dossier | Rôle |
 |---|---|
 | `src/ecran/` | Écran principal : salon (React) et partie (Phaser). L'écran fait office de serveur. |
+| `src/ecran/av/` | Action ou Vérité : règle du jeu, cartes et affichage. |
 | `src/manette/` | Téléphone : rejoindre, choisir son personnage, manette. |
 | `src/shared/net/` | Réseau pair-à-pair (PeerJS / WebRTC) : connexion, reconnexion, envoi des commandes. |
 | `src/shared/art/` | Personnages dessinés en SVG (style « Chibi Taisho »). |

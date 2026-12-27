@@ -3,6 +3,7 @@ import type { ClientNet } from '../shared/net/client';
 import { Join } from './Join';
 import { PhoneLobby } from './PhoneLobby';
 import { Controller } from './Controller';
+import { AvPhone } from './AvPhone';
 
 export function App({ net }: { net: ClientNet }) {
   const snap = useSyncExternalStore(net.subscribe, net.getSnapshot);
@@ -41,7 +42,7 @@ export function App({ net }: { net: ClientNet }) {
 
   return (
     <>
-      {snap.phase === 'lobby' ? <PhoneLobby net={net} snap={snap} me={me} /> : <Controller net={net} snap={snap} me={me} />}
+      {snap.phase === 'lobby' ? <PhoneLobby net={net} snap={snap} me={me} /> : snap.phase === 'av' && snap.av ? <AvPhone net={net} snap={snap} av={snap.av} me={me} /> : <Controller net={net} snap={snap} me={me} />}
       {(snap.status === 'reconnecting' || snap.status === 'connecting') && (
         <div className="reconnect" role="status">Connexion perdue… on se reconnecte</div>
       )}

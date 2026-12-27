@@ -1,6 +1,6 @@
 // Côté téléphone : connexion au salon, reconnexion automatique, envoi des commandes.
 import Peer, { type DataConnection } from 'peerjs';
-import type { ClientMsg, HostAction, HostMsg, InputMsg, Phase, PlayerPublic, Profile, RoundResult } from '../protocol';
+import type { AvCommand, AvConfig, AvPublic, ClientMsg, HostAction, HostMsg, InputMsg, Phase, PlayerPublic, Profile, RoundResult } from '../protocol';
 import { PEER_OPTIONS, RETRYABLE, peerIdFor } from './peer';
 import { Store } from './store';
 
@@ -15,6 +15,7 @@ export interface ClientSnapshot {
   players: PlayerPublic[];
   hostPid: string | null;
   result: RoundResult | null;
+  av: AvPublic | null;
   rtt: number | null;
 }
 
@@ -50,7 +51,7 @@ export class ClientNet extends Store<ClientSnapshot> {
   private pingTimer?: number;
 
   constructor() {
-    super({ status: 'idle', refused: null, failures: 0, code: '', phase: 'lobby', players: [], hostPid: null, result: null, rtt: null });
+    super({ status: 'idle', refused: null, failures: 0, code: '', phase: 'lobby', players: [], hostPid: null, result: null, av: null, rtt: null });
   }
 
   get isHost(): boolean { return this.snap.hostPid === this.pid; }
@@ -71,6 +72,13 @@ export class ClientNet extends Store<ClientSnapshot> {
   }
 
   hostAction(a: HostAction): void { this.sendCtrl({ t: 'host', a }); }
+
+  /** Action ou Vérité. Faux si la connexion est coupée : rien n'est parti. */
+  av(m: AvCommand | { a: 'start'; cfg: AvConfig }): boolean {
+    if (!this.ctrl?.open) return false;
+    this.sendCtrl({ t: 'av', m });
+    return true;
+  }
 
   /** Appelé à chaque mouvement du doigt : l'envoi est immédiat si quelque chose a changé. */
   setInput(x: number, y: number, b: number): void {
@@ -133,7 +141,7 @@ export class ClientNet extends Store<ClientSnapshot> {
 
   private onMsg(m: HostMsg): void {
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'state') this.set({ phase: m.phase, players: m.players, hostPid: m.hostPid, result: m.result });
+    if (m.t === 'state') this.set({ phase: m.phase, players: m.players, hostPid: m.hostPid, result: m.result, av: m.av ?? null });
     else if (m.t === 'refused') this.set({ status: 'refused', refused: m.reason });
     else if (m.t === 'pong') this.set({ rtt: Math.round(performance.now() - m.s) });
   }
